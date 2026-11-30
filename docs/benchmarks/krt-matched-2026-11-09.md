@@ -2362,5 +2362,25 @@ The stock results are the saved November 29 runs of the same upstream revision
 and inputs. The 900 s limit, placement, rules and native scorer are unchanged.
 Per-board outputs are under
 `~/.local/share/agent-ee/router-swarm-20261130/8dc806a4690f/`.
-The five saved inputs from the November 23 study also passed independently
-under their recorded settings, including the separate Tigard fab-rules variant.
+
+### Five development controls
+
+Both routers passed all five saved inputs from the November 23 study. Rust
+used fewer vias on three boards, tied on one, and used four more vias on the
+two-sided bus. Stock produced shorter tracks on the four-layer board and
+route-demo. The two-sided bus shows the opposite trade-off. These boards
+were used during Rust development. Complex Hierarchy also appears in the
+original six. Tigard here uses the separate fab-rules input.
+
+| Control board | Rust vias | KRT vias | Rust track length | KRT track length |
+| --- | ---: | ---: | ---: | ---: |
+| Complex Hierarchy | 0 | 16 | 1083.29 mm | 1104.13 mm |
+| Four-layer 24 | 58 | 116 | 2611.94 mm | 2475.78 mm |
+| Route-demo | 3 | 3 | 159.98 mm | 143.11 mm |
+| Tigard (fab rules) | 109 | 187 | 1887.11 mm | 1915.63 mm |
+| Two-sided bus | 9 | 5 | 387.21 mm | 397.37 mm |
+
+Rust used the recorded control settings. Stock used the same input bytes,
+project rules, 900 s wall limit and native KiCad scorer. Results are in
+`8dc806a/prior-controls/` and `upstream-controls-be713c55/` under the
+November 30 output directory.
