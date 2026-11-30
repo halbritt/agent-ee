@@ -2444,3 +2444,64 @@ exhausted 100,000 expansions. Neither experiment counted as a board pass.
 Results and the graded experimental boards are under
 `~/.local/share/agent-ee/router-followup-20261130/`.
 [HTML comparison with control results](https://artifact.harm.org/ufybq7/router-followup.html).
+
+### Original Tigard scheduling and ESP32 path compatibility
+
+The November 30 experiments used Rust router base `45ce762` and retained
+the original placement and rules. Neither board reached a new full-route
+pass. The production comparison with upstream `be713c55` remains 2 of 6.
+
+On original Tigard, reconstructions of the last accepted copper before each
+search failed gave the following KiCad 10.0.8 results. The input starts
+with 290 open connections and 48 DRC errors. All four reconstructed boards
+retained the input footprint positions, orientations, sides and pad nets.
+
+| Tigard checkpoint | Whole-board opens | Ground opens | +3.3 V opens | New DRC errors | Vias |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Production ordering | 157 | 23 | 0 | 0 | 12 |
+| Probe pad exits three additional grid steps | 109 | 21 | 15 | 0 | 43 |
+| Route smaller nets first | 90 | 22 | 15 | 0 | 53 |
+| Smaller nets first and accept the first complete path for each join | 90 | 22 | 15 | 0 | 54 |
+
+Smaller nets first connected more of the board at the expense of the
++3.3 V tree. All four full operations exhausted their original work or
+expansion limit and returned no routed board. The partial grades measure
+search progress. Accepting the first path saved 2,812 of 34.4 million work
+units and left the same number of opens. Most search effort in the hot
+joins went into finding a first legal path.
+
+On the ESP32 header problem, OR-Tools CP-SAT 9.15.6755 proved that the
+existing polygon-clearance model can select at most 28 of 34 pad pairs,
+both among 4,826 sampled options and among all 6,583 distinct recorded
+paths. All conflict relationships within the sample matched the rebuilt
+graph. The earlier native checkpoint independently confirms 28 connected
+pairs, 80 board-wide opens and zero new DRC errors.
+
+Retaining alternate bends between the same via sites produced 38,754
+choices. GPIO6 and GPIO0 still had no compatible pair. Among their
+201 × 249 combinations, 48,309 had intersecting back-layer trace
+centerlines. The greatest minimum centerline distance across all 50,049
+combinations was 0.4064 mm. A 0.2032 mm track and 0.2286 mm clearance
+require 0.4318 mm between centerlines. New layer-transition positions
+give the generator an alternative to crossing that channel.
+
+Moving the return via and allowing a front-layer approach with a bend
+produced a saved 29-pair partial with 79 board-wide opens. Independently,
+regenerating escape choices for stranded signals connected 32 of 34
+pairs with 75 opens. Combining those choices added GPIO6 by rerouting
+GPIO7 and GPIO8. All 30 other selected nets retained their track spans
+and via geometries from the 32-pair board.
+
+KiCad independently confirmed **33 of 34 header pairs**, **74 opens** on
+the entire board, zero new DRC errors and all 43 inherited errors.
+GPIO4, U5-26 to EXT2-13, remains open. The board contains 36 vias and
+568.79 mm of track. Footprint poses and pad nets match the input.
+The full replay exhausted 100,000 expansions at 47,570,848 work units.
+Generating and selecting the paths ran in an offline experiment. Production
+integration still needs shared work accounting, a deadline, bounded memory
+and rollback before an ordinary full-board comparison is possible.
+
+The [illustrated experiment report](https://artifact.harm.org/h47mcu/router-experiments.html)
+includes the magnified routing conflict, length comparisons and search
+measurements. The native checkpoint reports and solver logs are in
+`~/.local/share/agent-ee/router-rsi-20261130/`.
