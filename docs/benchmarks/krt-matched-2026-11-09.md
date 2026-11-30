@@ -2510,3 +2510,54 @@ The [illustrated experiment report](https://artifact.harm.org/ur9x68/router-expe
 includes the magnified routing conflict, length comparisons and search
 measurements. The native checkpoint reports and solver logs are in
 `~/.local/share/agent-ee/router-rsi-20261130/`.
+
+## Smaller legal bevels and ordered header routing (2026-11-30)
+
+### Result in brief
+
+The Rust router at `9cf7cd1` and stock KRT at `be713c55` both pass two of
+the original six. Rust uses less track and fewer vias on both passing boards.
+We reran all six Rust cases and all five development controls under their
+original limits and rules. Upstream HEAD matched the previously measured
+stock revision. We also ran stock on Sonde U, a real two-layer board outside
+the original six, with exactly the same input and project as Rust.
+
+| Board | Rust track (mm) | Stock track (mm) | Rust vias | Stock vias | Rust / stock total DRC errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complex Hierarchy | 1,057.49 | 1,104.13 | 0 | 16 | 0 / 0 |
+| Flat Hierarchy | 1,543.70 | 1,579.16 | 10 | 34 | 2 / 2 |
+| Sonde U (additional case) | 512.10 | 517.46 | 2 | 15 | 36 / 34 |
+
+All six outputs in the table closed every connection. Native KiCad found
+zero new errors by type. On Sonde U the source has 35 copper-to-edge
+errors and one thermal-relief error. Stock retained 34 copper-to-edge errors.
+Rust retained all 36 source errors. Footprint poses and pad nets were preserved.
+
+At `1665946`, trying smaller legal 45-degree bevels shortened Complex
+Hierarchy by 3.04 mm from 1,060.53 mm. Two control routes shortened too.
+Route Demo fell from 144.17 to 144.05 mm and Tigard under its fab rules fell
+from 1,884.71 to 1,884.41 mm. The original Tigard still reached its work
+limit. ESP32 and StickHub exhausted their expansions. ESP-Prog remained
+unroutable at a pad enclosed by fixed foreign copper. All five controls
+passed with the same via counts and native error counts as before.
+
+At `9cf7cd1`, the ordinary two-layer router tries short, rule-checked
+connections between ordered rows of surface pads and plated header pins.
+On Sonde U this shortened the preceding release's route from 515.75 to
+512.10 mm with two vias. Search expansions fell from 10,758 to 10,401,
+while work rose 1.15%, from 5,141,632 to 5,200,617 units. Four signals
+shortened by 1.20–1.65 mm each. A 0.20 mm supply trace grew by 2.17 mm.
+A six-net rear-face header fixture improved from 1,299 to 90 expansions
+and from 45.02 to 44.21 mm at six vias, zero opens and zero errors.
+
+The offline ESP32 experiment now returns the same 31 of 34 header
+connections in three independent processes, with 77 board-wide opens
+and zero new errors. The earlier saved 33-pair result remains an offline
+partial. On StickHub a bounded rip-up attempt left about 8,500 expansions
+for the next net. The first search for the 17-pad +3.3 V net consumed the
+remainder. Neither experiment produced a passing full board.
+
+All 524 Rust engine tests and 44 agent-ee native integration tests passed
+at the final revision. The [illustrated board comparisons and experiment
+results](https://artifact.harm.org/aw1jac/router-round-two.html) show the
+route changes and the outcomes on the four remaining benchmark cases.
