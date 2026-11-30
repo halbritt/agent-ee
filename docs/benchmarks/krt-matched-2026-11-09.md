@@ -2285,3 +2285,46 @@ coverage, CPU/wall records, copper sizes and source-pose checks. The comparison
 adds evidence about this placement only. Full-corpus and held-out qualification,
 paired thermal/cleanup outcomes, current five-brief evidence and the remaining
 recovery criteria are still open; spent budgets and owner holds remain in force.
+
+## Router heads on the original six placed boards (2026-11-29)
+
+### Result in brief
+
+The Rust router passed 1 of 6 boards and stock upstream KRT passed 2 of 6.
+Both passed Complex Hierarchy. Rust used 0 vias and 1083.29 mm of track there.
+Stock used 16 vias and 1104.13 mm. Stock also passed Flat Hierarchy with its
+two inherited clearance errors. Rust withheld that board after zone refill.
+
+The numeric cells give open connections / introduced native DRC errors. A
+text cell records why the router produced no final board for KiCad to grade.
+
+| Placed board | Rust router | Stock KRT |
+| --- | --- | --- |
+| `complex_hierarchy` | 0 / 0 | 0 / 0 |
+| `flat_hierarchy` | Refill repair reported two new DRC violations | 0 / 0 |
+| `esp_prog` | Unsupported pad solder-mask margin | 0 / 2 |
+| `stickhub` | Unsupported footprint solder-mask margin | 3 / 1 |
+| `esp32_devkit_lipo` | Rejected the net-class pattern `+3.3V` | 12 / 7 |
+| `tigard` | Exhausted 100 million work units | No final output at 900 s |
+
+KRT's last completed Tigard routing pass had 20 opens and 15 new drill-size
+errors when graded under the input rules. The next pass was still running at
+the deadline. The table counts only final outputs.
+
+Inputs were the hash-checked, designer-placed `route-in` boards from the
+original six-board study, including the original Tigard input. The Tigard
+fab-rules variant is a separate case. Each router had one attempt per board
+and a 900 s wall limit. Rust used its default search limits. The benchmark
+scorer ran KiCad 10.0.8 DRC with zone refill on the saved outputs using the
+input project's rules. Every saved output preserved footprint positions,
+orientations and sides, and pad positions and net assignments.
+
+The agent-ee board-only adapter at `36dabdae` invoked the release build of
+`kicad-route-engine route-native` at `dbac897a`. Stock upstream
+`drandyhaas/KiCadRoutingTools` at `be713c55` used its documented whole-board
+entry point `py_router/autoroute.py --keep-placement --board-rules` with its
+Rust extension built from that checkout. The November 14 routing arm used
+the older KRT `route.py` entry point. The placement arm was not rerun.
+
+Inputs, commands, native reports, outputs and the per-board
+`comparison.json` are under `~/.local/share/agent-ee/krt-head-20261129/`.
