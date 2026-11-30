@@ -2333,7 +2333,7 @@ Inputs, commands, native reports, outputs and the per-board
 
 ### Result in brief
 
-At router revision `d1d885b`, Rust passed 2 of 6 on the November 29 inputs.
+At router revision `8dc806a`, Rust passed 2 of 6 on the November 29 inputs.
 Stock upstream KRT `be713c55` passed the same two. Rust used a total of 10
 vias on the two passing boards, compared with 50 for KRT.
 
@@ -2347,16 +2347,20 @@ islands after native zone refill. The final board had zero opens and retained
 the two clearance errors of the input. Both passing outputs preserved all
 footprint poses and pad net assignments.
 
-ESP-Prog, StickHub and ESP32-DevKit-LiPo exhausted the 100,000-expansion
-limit. Tigard exhausted its 100-million-unit work budget. On ESP-Prog, the
+StickHub and ESP32-DevKit-LiPo exhausted the 100,000-expansion limit. Tigard
+exhausted its 100-million-unit work budget. ESP-Prog now reports an
+unroutable pad before expanding a search state. On that board, the
 U2.2 surface pad has no drill and its entire copper land is inside a netless
 F.Cu polygon. KiCad's outward-rounded pad and inward-rounded polygon at
 100 nm polygonization tolerance leave at least 49 µm of foreign copper
 beyond the pad. Stock KRT's new clearance and shorting findings both name
 that polygon. The fixed board stays in the denominator.
 
-The Rust results are fresh runs of all six cells with agent-ee `ee6ad790`.
+The Rust results are fresh runs of all six cells with the unchanged board-only
+adapter and scorer from agent-ee `ee6ad790`.
 The stock results are the saved November 29 runs of the same upstream revision
 and inputs. The 900 s limit, placement, rules and native scorer are unchanged.
 Per-board outputs are under
-`~/.local/share/agent-ee/router-swarm-20261130/d1d885b*/`.
+`~/.local/share/agent-ee/router-swarm-20261130/8dc806a4690f/`.
+The five saved inputs from the November 23 study also passed independently
+under their recorded settings, including the separate Tigard fab-rules variant.
