@@ -2384,3 +2384,23 @@ Rust used the recorded control settings. Stock used the same input bytes,
 project rules, 900 s wall limit and native KiCad scorer. Results are in
 `8dc806a/prior-controls/` and `upstream-controls-be713c55/` under the
 November 30 output directory.
+
+### Investigating the remaining search failures
+
+On StickHub an experimental router connected 44 of 47 routing units on
+its first pass. Connecting the remaining USB D− pad transferred an open
+to D+. Repairing D+ then split three other USB nets. The original
+100,000-expansion budget expired before a board could be saved.
+
+On ESP32, each of the 34 module-to-header connections had a legal path
+in isolation. The search found no combination for six of the signals
+within the tested family of zero- and one-via paths. A joint selection
+installed 24 compatible branches, and the full route exhausted the
+original search budget. Routes outside that path family remain possible.
+
+On original Tigard all 85 nets routed individually against the starting
+copper. With everything present, the large ground and supply trees
+and several short signals competed for the same space. Searching out
+from an isolated pad reduced work on the ground net, but the budget
+then ran out on signal nets. The experimental changes produced no new
+saved board on any of these inputs.
