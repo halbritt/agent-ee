@@ -2501,7 +2501,12 @@ Generating and selecting the paths ran in an offline experiment. Production
 integration still needs shared work accounting, a deadline, bounded memory
 and rollback before an ordinary full-board comparison is possible.
 
-The [illustrated experiment report](https://artifact.harm.org/h47mcu/router-experiments.html)
+The [archived standalone generator](https://github.com/halbritt/kicad-route/tree/experiments/esp32-pad-bank-20261130/rust-engine/src/bank_escape)
+selected 31 pairs on a repeat run after selecting 32 in the recorded run.
+Beam tie-breaking can change the selected paths. The saved 32-pair board
+and the combined 33-pair geometry remain independently verifiable.
+
+The [illustrated experiment report](https://artifact.harm.org/ur9x68/router-experiments.html)
 includes the magnified routing conflict, length comparisons and search
 measurements. The native checkpoint reports and solver logs are in
 `~/.local/share/agent-ee/router-rsi-20261130/`.
