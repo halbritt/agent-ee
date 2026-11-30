@@ -55,9 +55,9 @@ On November 30, agent-ee's Rust router and stock upstream KiCadRoutingTools each
 passed 2 of 6 boards using the original designer placements. Both finished
 Complex Hierarchy and Flat Hierarchy with zero opens and zero new native DRC
 errors. Rust used 10 vias across those boards, compared with 50 for stock,
-and less track on each. Flat Hierarchy retains two input clearance errors.
+and 79.06 mm less total track. Flat Hierarchy retains two input clearance errors.
 The separate November 14 placement-and-routing comparison recorded 2 of 6
-passes for agent-ee and 1 of 6 for stock. [Matched benchmark](docs/benchmarks/krt-matched-2026-11-09.md#router-recovery-on-the-original-six-boards-2026-11-30).
+passes for agent-ee and 1 of 6 for stock. [Matched benchmark](docs/benchmarks/krt-matched-2026-11-09.md#shorter-planar-routes-and-the-esp32-header-experiment-2026-11-30).
 
 Current pipeline capabilities and limitations:
 

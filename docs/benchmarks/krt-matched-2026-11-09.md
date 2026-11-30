@@ -2404,3 +2404,43 @@ and several short signals competed for the same space. Searching out
 from an isolated pad reduced work on the ground net, but the budget
 then ran out on signal nets. The experimental changes produced no new
 saved board on any of these inputs.
+
+## Shorter planar routes and the ESP32 header experiment (2026-11-30)
+
+### Result in brief
+
+Rust router `45ce762` and upstream KRT `be713c55` pass the same 2 of 6
+original boards. Shortening clear right-angle bends after routing saved
+40.30 mm across the two boards, with via counts unchanged. An earlier
+experiment that shortened tracks during negotiation lost the Tigard
+fab-rules control and was discarded.
+
+| Original board | Previous Rust (mm) | Current Rust (mm) | Stock KRT (mm) | Rust vias | Stock vias |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complex Hierarchy | 1083.29 | 1060.53 | 1104.13 | 0 | 16 |
+| Flat Hierarchy | 1561.24 | 1543.70 | 1579.16 | 10 | 34 |
+
+All six original inputs reran with the same placements, rules, search limits
+and native scorer as the November 29 comparison. The two passing boards
+retained all footprint poses and pad nets. Flat retains both input clearance
+errors. The other four production outcomes are unchanged. All five
+development controls passed, with the same via counts as the previous Rust
+run. Route-demo shortened from 159.98 to 144.17 mm, Tigard (fab rules) from
+1887.11 to 1884.71 mm, and the two-sided bus from 387.21 to 386.94 mm.
+Four-layer 24 remained at 2611.94 mm. Complex Hierarchy overlaps the two sets.
+
+On ESP32, a separate experiment expanded the six conflicting signals' path
+choices to include two vias. Each of the six selected paths crossed to the
+back and returned to the original face near the header. On a saved board,
+KiCad verified all six module-to-header pad pairs connected. Native DRC
+reported 102 opens versus 108 on the unrouted source and zero new errors.
+Across both headers, an offline search permitted a new path choice to
+displace conflicting paths. The routing engine accepted 28 of 34 header
+connections. KiCad confirmed all 28 pad pairs and reported 80 opens and
+zero new errors on the saved experimental board. The previous best was
+25 header pairs. The full route still
+exhausted 100,000 expansions. Neither experiment counted as a board pass.
+
+Results and the graded experimental boards are under
+`~/.local/share/agent-ee/router-followup-20261130/`.
+[HTML comparison with control results](https://artifact.harm.org/ufybq7/router-followup.html).
