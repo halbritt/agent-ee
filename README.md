@@ -51,12 +51,13 @@ unterminated bus failsafe bias and unbuffered off-board control inputs), which w
 mapped to general check rules. The bus-failsafe and off-board default-bias rules
 report warnings; they do not establish complete electrical correctness.
 
-How placement and routing compare with stock KiCadRoutingTools on real boards is
-measured in the [matched benchmark](docs/benchmarks/krt-matched-2026-11-09.md):
-in the retained November 14 comparison, agent-ee meets the benchmark criterion
-(no opens or introduced DRC errors) on 2 of 6 placement-and-routing cells,
-and stock KRT on 1 of 6. One of agent-ee's two, `flat_hierarchy`, retains two
-clearance errors. These are benchmark results, not fabrication-ready boards.
+On November 30, agent-ee's Rust router and stock upstream KiCadRoutingTools each
+passed 2 of 6 boards using the original designer placements. Both finished
+Complex Hierarchy and Flat Hierarchy with zero opens and zero new native DRC
+errors. Rust used 10 vias across those boards, compared with 50 for stock,
+and less track on each. Flat Hierarchy retains two input clearance errors.
+The separate November 14 placement-and-routing comparison recorded 2 of 6
+passes for agent-ee and 1 of 6 for stock. [Matched benchmark](docs/benchmarks/krt-matched-2026-11-09.md#router-recovery-on-the-original-six-boards-2026-11-30).
 
 Current pipeline capabilities and limitations:
 
