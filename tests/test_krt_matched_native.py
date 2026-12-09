@@ -158,6 +158,113 @@ class NativeBenchmarkTests(unittest.TestCase):
         self.assertEqual(env['CODEX_HOME'], '/configured')
         self.assertEqual(env['PYTHONPATH'], str(ROOT / 'src') + os.pathsep + '/existing')
 
+    def test_direct_route_creates_native_parent_and_reads_operation_result(self):
+        spec = importlib.util.spec_from_file_location('direct_route', ROOT / 'benchmarks/krt-matched/direct_route.py')
+        direct = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(direct)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / 'router'
+            (checkout / 'tools').mkdir(parents=True)
+            (checkout / 'tools/rust_engine_kicad.py').write_text('# bridge\n')
+            engine = checkout / 'rust-engine/target/release/kicad-route-engine'
+            engine.parent.mkdir(parents=True)
+            engine.write_text('#!/bin/sh\nexit 0\n')
+            engine.chmod(0o755)
+            board = root / 'input.kicad_pcb'
+            board.write_text('board')
+            board.with_suffix('.kicad_pro').write_text('{}')
+            out = root / 'out'
+            published = out / 'out/native/board.kicad_pcb'
+            op_result = {
+                'status': 'complete',
+                'reason': None,
+                'budgets': {'wall_elapsed_ms': 950},
+                'phases': [
+                    {'phase': 'native_export', 'status': 'ok', 'elapsed_ms': 120, 'detail': None, 'child': None},
+                    {'phase': 'rust_route', 'status': 'ok', 'elapsed_ms': 400, 'detail': None, 'child': None},
+                    {'phase': 'native_apply_validate', 'status': 'ok', 'elapsed_ms': 380, 'detail': None, 'child': None},
+                    {'phase': 'final_publish', 'status': 'ok', 'elapsed_ms': 50, 'detail': None, 'child': None},
+                ],
+                'export_backend': 'rust',
+                'apply_backend': 'rust',
+                'export_fallback_reason': None,
+                'apply_fallback_reason': None,
+                'threads_used': 8,
+                'winning_arm': 'arm_1',
+                'routing': {'expanded_states': 1234, 'work_used': 567890, 'added_track_count': 42, 'added_via_count': 3},
+                'publication': {'destination_path': str(published), 'published': True},
+            }
+
+            def fake_run(argv, **_kwargs):
+                self.assertTrue((out / 'out/native').is_dir())
+                published.write_text('routed board')
+                (out / 'out/operation-result.json').write_text(json.dumps(op_result))
+                return SimpleNamespace(returncode=0, stdout='ok', stderr='')
+
+            with patch.object(direct.sys, 'argv', ['direct_route.py', str(board), str(out), '30', str(checkout)]), \
+                 patch.object(direct.subprocess, 'run', side_effect=fake_run):
+                direct.main()
+
+            saved = json.loads((out / 'direct-route.json').read_text())
+            self.assertEqual(saved['exit_code'], 0)
+            self.assertEqual(saved['board'], str(published.resolve()))
+            self.assertEqual(saved['export_backend'], 'rust')
+            self.assertEqual(saved['apply_backend'], 'rust')
+            self.assertEqual(saved['threads_used'], 8)
+            self.assertEqual(saved['winning_arm'], 'arm_1')
+            self.assertEqual(saved['expanded_states'], 1234)
+            self.assertEqual(saved['work_used'], 567890)
+            self.assertEqual(saved['rust_route_s'], 0.4)
+            self.assertEqual(saved['export_apply_s'], 0.55)
+            self.assertEqual(saved['phase_ms']['rust_route'], 400)
+
+    def test_score_records_drc_wall_s_and_direct_router_forwards_telemetry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board = root / 'b.kicad_pcb'
+            board.write_text('pcb')
+            board.with_suffix('.kicad_pro').write_text('{}')
+
+            def fake_subproc(argv, **_kwargs):
+                Path(argv[argv.index('--output') + 1]).write_text(json.dumps({'violations': [], 'unconnected_items': []}))
+                return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+            with patch.object(bench.subprocess, 'run', side_effect=fake_subproc), \
+                 patch.object(bench, 'copper', return_value={'vias': 1, 'track_segments': 2, 'track_length_mm': 3.4}):
+                scored = bench.score(board, board, root / 'score')
+            self.assertIn('drc_wall_s', scored)
+            self.assertGreaterEqual(scored['drc_wall_s'], 0.0)
+
+            out = root / 'direct'
+
+            def fake_run(_argv, log, **_kwargs):
+                job = out / 'job'
+                job.mkdir(parents=True, exist_ok=True)
+                routed = job / 'routed.kicad_pcb'
+                routed.write_text('routed')
+                bench.write_json(job / 'direct-route.json', {
+                    'exit_code': 0, 'elapsed_s': 1.2, 'board': str(routed),
+                    'export_backend': 'python', 'apply_backend': 'rust',
+                    'export_fallback_reason': 'copper_text', 'apply_fallback_reason': None,
+                    'threads_used': 8, 'winning_arm': 'arm_0',
+                    'rust_route_s': 0.3, 'export_apply_s': 0.8,
+                    'expanded_states': 500, 'work_used': 9000, 'phases': [], 'phase_ms': {},
+                })
+                Path(log).write_text('done')
+                return {'exit_code': 0, 'wall_s': 1.3}
+
+            with patch.object(bench, 'router_checkout', return_value='/router'), \
+                 patch.object(bench, 'run', side_effect=fake_run):
+                rec = bench.direct_router(board, board, 'tag', out)
+            self.assertEqual(rec['export_backend'], 'python')
+            self.assertEqual(rec['apply_backend'], 'rust')
+            self.assertEqual(rec['export_fallback_reason'], 'copper_text')
+            self.assertEqual(rec['threads_used'], 8)
+            self.assertEqual(rec['winning_arm'], 'arm_0')
+            self.assertEqual(rec['rust_route_s'], 0.3)
+            self.assertEqual(rec['export_apply_s'], 0.8)
+
 
 if __name__ == '__main__':
     unittest.main()

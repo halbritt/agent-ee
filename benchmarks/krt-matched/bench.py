@@ -209,6 +209,7 @@ def copper(board_path):
 
 def score(board, rules_board, out_dir):
     """Native DRC of board beside the normalized board's own rules, plus copper measurements."""
+    score_start = time.monotonic()
     out_dir = Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -221,6 +222,7 @@ def score(board, rules_board, out_dir):
                            '--output', str(report), str(scored)], capture_output=True, text=True)
     result = {'scored_board': str(scored), 'board_sha256': sha256(board), 'drc_exit_code': proc.returncode}
     if not report.is_file():
+        result['drc_wall_s'] = round(time.monotonic() - score_start, 3)
         return dict(result, drc_error=(proc.stdout + proc.stderr)[-2000:])
     drc = json.loads(report.read_text())
     errors, warnings = {}, 0
@@ -231,7 +233,8 @@ def score(board, rules_board, out_dir):
             warnings += 1
     result.update(unconnected=len(drc.get('unconnected_items', [])), drc_errors=sum(errors.values()),
                   drc_errors_by_type=dict(sorted(errors.items())), drc_warnings=warnings,
-                  kicad_version=drc.get('kicad_version'), **copper(scored))
+                  kicad_version=drc.get('kicad_version'), **copper(scored),
+                  drc_wall_s=round(time.monotonic() - score_start, 3))
     return result
 
 
@@ -470,6 +473,54 @@ def host_snapshot():
     return record
 
 
+def extract_operation_telemetry(op_result):
+    phases = op_result.get('phases') or []
+    phase_ms = {}
+    for row in phases:
+        name = row.get('phase')
+        if name:
+            phase_ms[name] = phase_ms.get(name, 0) + int(row.get('elapsed_ms') or 0)
+    routing = op_result.get('routing')
+    return {
+        'operation_phases': phases,
+        'phase_ms': phase_ms,
+        'rust_route_s': round(phase_ms.get('rust_route', 0) / 1000.0, 3),
+        'export_apply_s': round(
+            (
+                phase_ms.get('native_export', 0)
+                + phase_ms.get('native_apply_validate', 0)
+                + phase_ms.get('rust_refill_repair', 0)
+                + phase_ms.get('final_publish', 0)
+            )
+            / 1000.0,
+            3,
+        ),
+        'export_backend': op_result.get('export_backend'),
+        'apply_backend': op_result.get('apply_backend'),
+        'export_fallback_reason': op_result.get('export_fallback_reason'),
+        'apply_fallback_reason': op_result.get('apply_fallback_reason'),
+        'threads_used': op_result.get('threads_used'),
+        'winning_arm': op_result.get('winning_arm'),
+        'routing': routing,
+        'expanded_states': routing.get('expanded_states') if isinstance(routing, dict) else None,
+        'work_used': routing.get('work_used') if isinstance(routing, dict) else None,
+        'router_status': op_result.get('status'),
+        'router_reason': op_result.get('reason'),
+        'router_wall_elapsed_ms': (op_result.get('budgets') or {}).get('wall_elapsed_ms'),
+    }
+
+
+def _find_job_operation_result(out_dir, report):
+    route_rec = report.get('route') or {}
+    res_path = route_rec.get('result_path')
+    if res_path:
+        cand = Path(res_path)
+        if cand.name == 'operation-result.json' and cand.is_file():
+            return cand
+    found = sorted(out_dir.glob('job/route-*/out/operation-result.json'))
+    return found[-1] if found else None
+
+
 def agent_ee_job(board_in, rules_board, groups, tag, out_dir, search=SEARCH):
     """Run the current checkout on the host, retaining absolute paths in the job directory."""
     stage = out_dir = Path(out_dir).resolve()
@@ -540,6 +591,10 @@ def agent_ee_job(board_in, rules_board, groups, tag, out_dir, search=SEARCH):
                     record.update(placement=str(placed), placement_kind=kind)
     record.setdefault('output', None)
     record.setdefault('placement', None)
+    if report_path.is_file():
+        op_result_path = _find_job_operation_result(out_dir, report)
+        if op_result_path is not None:
+            record.update(extract_operation_telemetry(json.loads(op_result_path.read_text())))
     logs = sorted(out_dir.glob('job/route-*/out/runs/*/*/*/work/krt.log'))
     if logs and not record['output']:                        # why the router failed, verbatim
         record['router_log_tail'] = tail(logs[-1], 12)
@@ -565,11 +620,20 @@ def direct_router(board_in, rules_board, tag, out_dir):
         direct = json.loads(report.read_text())
         record.update(job_elapsed_s=direct['elapsed_s'], router_exit=direct['exit_code'], routing=direct.get('routing'),
                       job_status=f"router exit {direct['exit_code']}; validation {direct.get('validation')}")
+        for key in ('status', 'reason', 'wall_elapsed_ms', 'phases', 'phase_ms', 'rust_route_s', 'export_apply_s',
+                    'export_backend', 'apply_backend', 'export_fallback_reason', 'apply_fallback_reason',
+                    'threads_used', 'winning_arm', 'expanded_states', 'work_used', 'validation'):
+            if key in direct:
+                record[key] = direct[key]
         if direct.get('board'):
             record['output'] = direct['board']
     logs = sorted(out_dir.glob('job/out/runs/*/*/*/work/krt.log'))
     if logs and not record['output']:
         record['router_log_tail'] = tail(logs[-1], 12)
+    elif not record['output'] and (out_dir / 'job/kicad-route.stderr').is_file():
+        stderr_tail = tail(out_dir / 'job/kicad-route.stderr', 12)
+        if stderr_tail:
+            record['router_stderr_tail'] = stderr_tail
     return record
 
 
@@ -600,9 +664,12 @@ def route_arm(args):
     if 'agent-ee' in args.tools:
         record = agent_ee_job(route_in, norm, groups_for(route_in), f'{name}-{arm}', root / 'runs' / f'{arm}-agent-ee')
         done = result(root, name, arm, 'agent-ee', record, norm)
-        if not done['score'] and record.get('job_status') == 'refused':
+        if not done['score'] and record.get('job_status') == 'refused' and 'kicad-route-direct' not in args.tools:
             direct = direct_router(route_in, norm, f'{name}-{arm}-direct', root / 'runs' / f'{arm}-kicad-route-direct')
             result(root, name, arm, 'kicad-route-direct', direct, norm)
+    if 'kicad-route-direct' in args.tools:
+        direct = direct_router(route_in, norm, f'{name}-{arm}-direct', root / 'runs' / f'{arm}-kicad-route-direct')
+        result(root, name, arm, 'kicad-route-direct', direct, norm)
 
 
 def krt_place(place_in, groups_path, out_dir):
@@ -850,11 +917,14 @@ def summary(_args):
                      v.get('introduced_errors'), json.dumps(v.get('introduced_by_type')) if s else None,
                      s.get('drc_errors'), json.dumps(s.get('drc_errors_by_type')) if s else None, s.get('drc_warnings'),
                      s.get('vias'), s.get('track_length_mm'), (data.get('score_tool_rules') or {}).get('drc_errors'),
-                     r.get('job_elapsed_s') or r.get('wall_s'), r.get('exit_code'),
+                     r.get('job_elapsed_s') or r.get('wall_s'), r.get('rust_route_s'), r.get('export_apply_s'),
+                     s.get('drc_wall_s'), r.get('export_backend'), r.get('apply_backend'), r.get('threads_used'),
+                     r.get('winning_arm'), r.get('exit_code'),
                      r.get('job_status') or ('timeout' if r.get('timed_out') else ''), rules_origin(root)])
     head = ['board', 'arm', 'tool', 'passes', 'unconnected', 'introduced errors', 'introduced by type', 'errors',
-            'errors by type', 'warnings', 'vias', 'length mm', 'errors (tool-written rules)', 'seconds', 'exit',
-            'status', 'rules']
+            'errors by type', 'warnings', 'vias', 'length mm', 'errors (tool-written rules)', 'seconds',
+            'rust_route_s', 'export_apply_s', 'drc_s', 'export_backend', 'apply_backend', 'threads_used',
+            'winning_arm', 'exit', 'status', 'rules']
     table = lambda head_, rows_: ['| ' + ' | '.join(head_) + ' |', '|' + ' --- |' * len(head_),
                                   *('| ' + ' | '.join('' if v is None else str(v) for v in row) + ' |' for row in rows_)]
     print('\n'.join(table(head, rows)))
@@ -899,8 +969,8 @@ def main():
             p.add_argument('--held', action='store_true',
                            help='also route each placement with stock KRT held to the board\'s floors (krt-held)')
         if name in ('route', 'place', 'place-held'):
-            p.add_argument('--tools', nargs='+', default=['krt', 'agent-ee'],
-                           choices=['krt', 'agent-ee'] + ['krt-held'] * (name == 'route'))
+            choices = ['krt', 'agent-ee'] + (['krt-held', 'kicad-route-direct'] if name == 'route' else [])
+            p.add_argument('--tools', nargs='+', default=['krt', 'agent-ee'], choices=choices)
     args = parser.parse_args()
     args.func(args)
 
