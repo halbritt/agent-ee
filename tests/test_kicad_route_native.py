@@ -327,7 +327,30 @@ class NativeKicadRouteTest(unittest.TestCase):
             self.assertTrue(report['geometry_equal'], report)
             self.assertIn('byte_equal', report)
             raw = outputs[1].read_text()
-            segment = re.search(r'\t\(segment\b.*?\n\t\)', raw, re.S).group()
+            seg_start = raw.index('\t(segment')
+            depth = 0
+            in_str = False
+            escape = False
+            seg_end = seg_start
+            for i in range(seg_start, len(raw)):
+                ch = raw[i]
+                if escape:
+                    escape = False
+                elif in_str:
+                    if ch == '\\':
+                        escape = True
+                    elif ch == '"':
+                        in_str = False
+                elif ch == '"':
+                    in_str = True
+                elif ch == '(':
+                    depth += 1
+                elif ch == ')':
+                    depth -= 1
+                    if depth == 0:
+                        seg_end = i + 1
+                        break
+            segment = raw[seg_start:seg_end]
             duplicate = re.sub(r'\(uuid "[^"]+"\)', f'(uuid "{uuid.uuid4()}")', segment)
             duplicated = self.root / 'duplicated.kicad_pcb'
             duplicated.write_text(raw.rstrip()[:-1] + '\n' + duplicate + '\n)\n')
