@@ -758,6 +758,11 @@ def _tool_claims(report, request, layout, *, ran, native_request=None):
             del expected_argv[offset:offset + 2]
         elif report['semantics']['classification'] == 'complete' and protect_mode != 'existing':
             raise ValueError('saved native request did not protect existing copper')
+        for flag in ('--threads', '--bridge-mode'):
+            if flag not in process['argv']:
+                # Earlier native invocations omitted --threads / --bridge-mode.
+                offset = expected_argv.index(flag)
+                del expected_argv[offset:offset + 2]
     else:
         expected_argv = attempt.tool_argv(request, layout)
     if (process['argv'] != expected_argv or process['env'] != attempt.tool_env(layout) or
@@ -1177,6 +1182,8 @@ def _native_board_route_argv(checkout, staged_dir, out_dir, *, budget_s, owned_c
         '--python', attempt.PYTHON,
         '--timeout-ms', str(int(budget_s) * 1000),
         '--protect', 'locked' if owned_copper else 'existing',
+        '--threads', 'auto',
+        '--bridge-mode', 'auto',
         *diff_pair_args,
     ]
     proj = Path(project_file) if project_file is not None else (staged_path / (Path(board_name).stem + '.kicad_pro'))

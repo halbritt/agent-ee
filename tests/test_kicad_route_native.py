@@ -3903,6 +3903,306 @@ class NativeAdapterHardeningTests(unittest.TestCase):
                             routing_adapter.check_re01_command(
                                 [sys.executable, '-I', '-B', br_str, '--help'], env=bad_pc_env)
 
+    def test_re01_threads_and_bridge_mode_allowlist_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            co = root / 'kicad-route'
+            (co / 'tools').mkdir(parents=True)
+            bridge = co / 'tools/rust_engine_kicad.py'
+            bridge.write_text('import sys; sys.exit(0)\n')
+            engine = co / 'rust-engine/target/release/kicad-route-engine'
+            engine.parent.mkdir(parents=True)
+            engine.write_bytes(b'\x7fELFdummy-rust-binary')
+            engine.chmod(0o755)
+            in_pcb = root / 'in.kicad_pcb'
+            out_pcb = root / 'out.kicad_pcb'
+            in_pcb.write_text('(kicad_pcb)\n')
+            priv_pc = root / 'pc_ok'
+            priv_env = {'PATH': '/usr/bin:/bin', 'HOME': str(root), 'TMPDIR': str(root),
+                        'PYTHONPYCACHEPREFIX': str(priv_pc)}
+            with unittest.mock.patch.dict(os.environ, {'AGENT_EE_KICAD_ROUTE_CHECKOUT': str(co)}), \
+                    routing_adapter.re01_enforced():
+                for threads in ('auto', '1', '4'):
+                    for bridge_mode in ('auto', 'rust', 'python'):
+                        cmd = [str(engine), 'route-native', str(in_pcb), str(out_pcb),
+                               '--native-bridge', str(bridge), '--threads', threads,
+                               '--bridge-mode', bridge_mode]
+                        with self.subTest(threads=threads, bridge_mode=bridge_mode):
+                            routing_adapter.check_re01_command(cmd, env=priv_env)
+                for bad_flags in (
+                    ['--threads', '0'],
+                    ['--threads', '00'],
+                    ['--threads', '-1'],
+                    ['--threads', 'abc'],
+                    ['--threads', '²'],
+                    ['--threads', ''],
+                    ['--threads', '1', '--threads', '2'],
+                    ['--bridge-mode', 'invalid'],
+                    ['--bridge-mode', 'cpp'],
+                    ['--bridge-mode', ''],
+                    ['--bridge-mode', 'auto', '--bridge-mode', 'rust'],
+                ):
+                    bad_cmd = [str(engine), 'route-native', str(in_pcb), str(out_pcb),
+                               '--native-bridge', str(bridge), *bad_flags]
+                    with self.subTest(bad_flags=bad_flags):
+                        with self.assertRaises(routing_adapter.RE01OwnershipError):
+                            routing_adapter.check_re01_command(bad_cmd, env=priv_env)
+
+    def test_native_tool_argv_deterministic_and_verify_replay_compatibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            co = root / 'kicad-route'
+            (co / 'tools').mkdir(parents=True)
+            (co / 'tools/rust_engine_kicad.py').write_text('import sys; sys.exit(0)\n')
+            (co / 'rust-engine/Cargo.lock').parent.mkdir(parents=True, exist_ok=True)
+            (co / 'rust-engine/Cargo.lock').write_text('# lock\n')
+            (co / 'LICENSE').write_text('MIT\n')
+            engine = co / 'rust-engine/target/release/kicad-route-engine'
+            engine.parent.mkdir(parents=True)
+            engine.write_bytes(b'\x00non-executable-dummy-bytes')
+            engine.chmod(0o755)
+            for argv_git in (
+                ['init', '-q', '-b', 'main'],
+                ['config', 'user.name', 'test'],
+                ['config', 'user.email', 'test@example.invalid'],
+                ['add', '.'],
+                ['commit', '-q', '-m', 'init'],
+            ):
+                subprocess.run(['/usr/bin/git', '-C', str(co), *argv_git],
+                               check=True, capture_output=True, text=True)
+            cand = root / 'candidate'
+            work = root / 'work'
+            (cand / 'project').mkdir(parents=True)
+            work.mkdir()
+            src = cand / 'project/b.kicad_pcb'
+            src.write_text('(kicad_pcb)\n')
+            (cand / 'project/b.kicad_sch').write_text('(kicad_sch)\n')
+            request = attempt.parse_request([
+                '--project', 'project', '--board', 'b.kicad_pcb', '--schematic', 'b.kicad_sch',
+                '--name', 'b', '--label', 'l', '--budget', '10', '--timeout', '30',
+                '--backend', 'builtin', '--state', 'checkout',
+            ])
+            layout = {
+                'work': str(work), 'candidate': str(cand), 'checkout': str(co),
+                'state': str(co), 'staged': str(work / 'staged'), 'probe': [],
+                'engine': str(engine),
+            }
+            with unittest.mock.patch.dict(os.environ, {'AGENT_EE_ROUTER_THREADS': '3'}), \
+                    unittest.mock.patch('subprocess.run', side_effect=AssertionError('no probe')):
+                argv1 = attempt.native_tool_argv(request, layout)
+                argv2 = attempt.native_tool_argv(request, layout)
+            self.assertEqual(argv1, argv2)
+            self.assertEqual(argv1[argv1.index('--threads') + 1], 'auto')
+            self.assertEqual(argv1[argv1.index('--bridge-mode') + 1], 'auto')
+
+            # Build a retained native report and test verify() with current argv, legacy omitted argv, and tampered argv.
+            rec, generation, _ = attempt.preflight(co, co, 'builtin', mounted_at=co)
+            routing = work / 'routing'
+            attempt_dir = routing / 'attempt'
+            attempt_dir.mkdir(parents=True)
+            req_path = attempt_dir / attempt.NATIVE_REQUEST_FILE
+            req_path.write_text('{"schema":"kicad-route/native-request/1","routing_options":{"protect_mode":"existing"}}\n')
+            op_path = attempt_dir / attempt.NATIVE_OPERATION_FILE
+            op_path.write_text(json.dumps({
+                'schema': attempt.NATIVE_OPERATION_SCHEMA, 'version': 1, 'exit_code': 3,
+                'status': 'unroutable',
+                'request': {'request_sha256': attempt.digest(req_path)},
+                'source': {'source_sha256': attempt.digest(src), 'sidecar_check': {'passed': True}},
+                'publication': {'published': False, 'ambiguous_termination': False, 'output_sha256': None},
+                'binary': {'name': 'kicad-route-engine'},
+            }))
+            inputs_tree = attempt.tree(cand)
+            staged = attempt.stage_original(cand, inputs_tree, attempt.staged_root(layout))
+            base_report = {
+                'schema': attempt.REPORT_SCHEMA,
+                'adapter': attempt.adapter_claim(rec['commit']),
+                'request': request,
+                'reproducibility': attempt.REPRODUCIBILITY['builtin'],
+                'tool_version': dict(attempt.TOOL_VERSION),
+                'backend': attempt.native_backend_of({'schema': attempt.NATIVE_OPERATION_SCHEMA,
+                                                      'binary': {'name': 'kicad-route-engine'}}),
+                'tool': {**rec,
+                         'kicad_route': attempt._executable(co / 'bin/kicad-route'),
+                         'kicad_route_engine': attempt._executable(engine),
+                         'python': attempt._executable(attempt.PYTHON),
+                         'kicad_cli': attempt._executable('/usr/bin/kicad-cli'),
+                         'kicad_share_templates': {t: attempt._executable(f'/usr/share/kicad/template/{t}')['sha256']
+                                                   for t in ('sym-lib-table', 'fp-lib-table')}},
+                'inputs': {'files': attempt.files_of(inputs_tree),
+                           'sha256': attempt.canonical_identity(inputs_tree),
+                           'staged': attempt.staged_record(request, layout, staged),
+                           'staged_after': {'status': 'observed', 'files': attempt.files_of(inputs_tree),
+                                            'sha256': attempt.canonical_identity(inputs_tree)}},
+                'process': {'argv': list(argv1), 'env': attempt.tool_env(layout), 'cwd': str(routing),
+                            'timeout_s': 30, 'exit_code': 3, 'timed_out': False, 'cancelled': False},
+                'discovery': {'attempt_dir': None, 'problems': []}, 'missing_artifacts': [],
+                'retained': {f'attempt/{attempt.NATIVE_OPERATION_FILE}': attempt.digest(op_path),
+                             f'attempt/{attempt.NATIVE_REQUEST_FILE}': attempt.digest(req_path)},
+                'omitted_design_files': {}, 'candidate': None, 'candidate_editor_state': {},
+                'candidate_files': {}, 'rejected_candidate_sha256': None,
+                'identity_before': attempt._identities(request, layout, generation),
+                'identity_after': attempt._identities(request, layout, generation),
+                'state_write_probe': [],
+                'semantics': {'classification': 'backend_failure', 'reasons': ['route-native unroutable'], 'exit_code': 3},
+            }
+            attempt.write_report(routing / 'adapter-report.json', attempt._finish(dict(base_report), routing))
+            summary = routing_adapter.verify(work, attempt.files_of(inputs_tree), layout=layout)
+            self.assertEqual(summary['classification'], 'backend_failure')
+
+            # Historical native invocation omitting --threads and --bridge-mode still verifies.
+            legacy_argv = list(argv1)
+            for flag in ('--threads', '--bridge-mode'):
+                idx = legacy_argv.index(flag)
+                del legacy_argv[idx:idx + 2]
+            legacy_report = json.loads((routing / 'adapter-report.json').read_text())
+            legacy_report['process']['argv'] = legacy_argv
+            attempt.write_report(routing / 'adapter-report.json', legacy_report)
+            self.assertEqual(routing_adapter.verify(work, attempt.files_of(inputs_tree), layout=layout)['classification'],
+                             'backend_failure')
+
+            # Non-adapter --threads or --bridge-mode values are rejected on replay.
+            for flag, bad_val in (('--threads', '4'), ('--bridge-mode', 'rust')):
+                bad_argv = list(argv1)
+                bad_argv[bad_argv.index(flag) + 1] = bad_val
+                bad_report = json.loads((routing / 'adapter-report.json').read_text())
+                bad_report['process']['argv'] = bad_argv
+                attempt.write_report(routing / 'adapter-report.json', bad_report)
+                with self.assertRaisesRegex(ValueError, 'router argv'):
+                    routing_adapter.verify(work, attempt.files_of(inputs_tree), layout=layout)
+
+    def test_doctor_and_toolchain_report_rust_engine_manifest_capabilities_and_freshness(self):
+        import contextlib
+        import io
+        from agent_ee import cli, native_run
+        from agent_ee.kicad_install import RECORD_ENV
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            co = root / 'kicad-route'
+            (co / 'tools').mkdir(parents=True)
+            (co / 'bin').mkdir()
+            (co / 'bin/kicad-route').write_text('#!/bin/sh\nexit 0\n')
+            (co / 'src/kicad_route').mkdir(parents=True)
+            (co / 'src/kicad_route/__init__.py').write_text('')
+            (co / 'tools/rust_engine_kicad.py').write_text('import sys; sys.exit(0)\n')
+            (co / 'rust-engine/Cargo.lock').parent.mkdir(parents=True, exist_ok=True)
+            (co / 'rust-engine/Cargo.lock').write_text('# lock\n')
+            (co / 'LICENSE').write_text('MIT\n')
+            (co / '.gitignore').write_text('/manifest.json\n/rust-engine/target/\n')
+            for argv_git in (
+                ['init', '-q', '-b', 'main'],
+                ['config', 'user.name', 'test'],
+                ['config', 'user.email', 'test@example.invalid'],
+                ['add', '.'],
+                ['commit', '-q', '-m', 'init'],
+            ):
+                subprocess.run(['/usr/bin/git', '-C', str(co), *argv_git],
+                               check=True, capture_output=True, text=True)
+            engine = co / 'rust-engine/target/release/kicad-route-engine'
+            engine.parent.mkdir(parents=True)
+            engine.write_text('#!/bin/sh\nexit 0\n')
+            engine.chmod(0o755)
+            engine_sha = attempt.digest(engine)
+
+            bins = {sys.executable: Path(sys.executable)}
+            for name in ('kicad-cli', 'ngspice', 'bwrap', '_pcbnew.so', 'agent-ee-placement'):
+                p = root / Path(name).name
+                p.write_text(f'#!/bin/sh\n# {name}\n')
+                p.chmod(0o755)
+                bins[name] = p
+            bins[sys.executable] = root / 'python3'
+            bins[sys.executable].write_text('#!/bin/sh\n')
+            bins[sys.executable].chmod(0o755)
+
+            real_subprocess_run = subprocess.run
+
+            def run_probe(command, **kwargs):
+                if command[0] == '/usr/bin/git':
+                    return real_subprocess_run(command, **kwargs)
+                if command[0] == sys.executable and '--version' in command:
+                    return subprocess.CompletedProcess(command, 0, 'Python 3.12.3\n', '')
+                if command[0] == sys.executable:
+                    if '_pcbnew.__file__' in command[-1]:
+                        return subprocess.CompletedProcess(command, 0, f"{bins['_pcbnew.so']}\n", '')
+                    return subprocess.CompletedProcess(command, 0, '10.0.8-10.0.8\n', '')
+                if command[0] == 'kicad-cli':
+                    return subprocess.CompletedProcess(command, 0, '10.0.8\n', '')
+                if command[0] == 'ngspice':
+                    return subprocess.CompletedProcess(command, 0, '** ngspice-42\n', '')
+                if command[0] == 'bwrap':
+                    return subprocess.CompletedProcess(command, 0, 'bubblewrap 0.9.0\n', '')
+                return subprocess.CompletedProcess(command, 0, 'agent-ee-placement 0.1.0\n', '')
+
+            def run_doctor():
+                out = io.StringIO()
+                def recorded(call):
+                    r = run_probe(list(call.intent.argv))
+                    return native_run.Outcome(exit_code=r.returncode, stdout=r.stdout.encode(), stderr=r.stderr.encode())
+                env_patch = {
+                    'AGENT_EE_KICAD_HAPPY': '',
+                    'AGENT_EE_RUST_PLANNER': str(bins['agent-ee-placement']),
+                    RECORD_ENV: str(root / 'absent-kicad-install.json'),
+                    routing_adapter.INSTALL_RECORD_ENV: str(root / 'absent-krt-install.json'),
+                    'AGENT_EE_KICAD_ROUTE_CHECKOUT': str(co),
+                }
+                with unittest.mock.patch.dict(os.environ, env_patch), \
+                        unittest.mock.patch('agent_ee.cli.shutil.which', side_effect=lambda n: str(bins[n]) if n in bins else None), \
+                        unittest.mock.patch('agent_ee.cli.subprocess.run', side_effect=run_probe), \
+                        native_run.using(native_run.Recorded(recorded)), \
+                        contextlib.redirect_stdout(out):
+                    os.environ.pop('AGENT_EE_KICAD_ROUTE_ENGINE', None)
+                    os.environ.pop('KICAD_ROUTE_ENGINE_BIN', None)
+                    code = cli.main(['doctor', '--checks-only', '--router-checkout', str(co)])
+                return code, json.loads(out.getvalue())
+
+            # Absent manifest.json: backwards compatible pass, no rust_engine key.
+            code, report = run_doctor()
+            self.assertEqual(code, 0, report)
+            self.assertNotIn('rust_engine', report['prerequisites']['kicad-route'])
+            with unittest.mock.patch.dict(os.environ, {'AGENT_EE_KICAD_ROUTE_CHECKOUT': str(co)}):
+                self.assertEqual(require_kicad_route(), co.resolve())
+
+            # Manifest without rust_engine: backwards compatible pass.
+            (co / 'manifest.json').write_text(json.dumps({'schema': 'kicad-route/state/1'}))
+            code, report = run_doctor()
+            self.assertEqual(code, 0, report)
+            self.assertNotIn('rust_engine', report['prerequisites']['kicad-route'])
+
+            # Fresh rust_engine metadata: reported and verified.
+            (co / 'manifest.json').write_text(json.dumps({
+                'schema': 'kicad-route/state/1',
+                'rust_engine': {
+                    'threads_default': 6,
+                    'rust_bridge_supported': True,
+                    'binary_sha256': engine_sha,
+                },
+            }))
+            code, report = run_doctor()
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report['prerequisites']['kicad-route']['rust_engine'], {
+                'threads_default': 6,
+                'rust_bridge_supported': True,
+                'binary_sha256': engine_sha,
+                'binary_matches_manifest': True,
+            })
+            with unittest.mock.patch.dict(os.environ, {'AGENT_EE_KICAD_ROUTE_CHECKOUT': str(co)}):
+                self.assertEqual(require_kicad_route(), co.resolve())
+
+            # Stale manifest rust_engine.binary_sha256 fails both doctor and require_kicad_route.
+            (co / 'manifest.json').write_text(json.dumps({
+                'schema': 'kicad-route/state/1',
+                'rust_engine': {
+                    'threads_default': 6,
+                    'rust_bridge_supported': True,
+                    'binary_sha256': '0' * 64,
+                },
+            }))
+            code, report = run_doctor()
+            self.assertEqual(code, 1, report)
+            self.assertIn('differs from manifest.json', report['prerequisites']['kicad-route']['error'])
+            with unittest.mock.patch.dict(os.environ, {'AGENT_EE_KICAD_ROUTE_CHECKOUT': str(co)}):
+                with self.assertRaisesRegex(AssertionError, 'differs from manifest.json'):
+                    require_kicad_route()
+
 
 if __name__ == '__main__':
     unittest.main()

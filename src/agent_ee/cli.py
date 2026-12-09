@@ -56,6 +56,69 @@ def check_kicad_install(checks):
                             f"{'match' if observed[1:] == expected[1:] else 'differ'})")
 
 
+def check_router_manifest(check):
+    """Read additive manifest.json['rust_engine'] capabilities and binary freshness if present."""
+    manifest_path = Path(check['state']) / 'manifest.json'
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        return
+    try:
+        manifest = read_json(manifest_path)
+    except (OSError, ValueError) as exc:
+        check.setdefault('error', f'kicad-route manifest.json: {exc}')
+        return
+    if not isinstance(manifest, dict) or 'rust_engine' not in manifest:
+        return
+    rust_engine = manifest['rust_engine']
+    if rust_engine is None:
+        return
+    if not isinstance(rust_engine, dict):
+        check.setdefault('error', 'manifest.json rust_engine must be an object')
+        return
+    threads_default = rust_engine.get('threads_default')
+    if 'threads_default' in rust_engine and (type(threads_default) is not int or threads_default < 1):
+        check.setdefault(
+            'error',
+            f'manifest.json rust_engine.threads_default must be a positive integer: {threads_default!r}',
+        )
+        return
+    rust_bridge_supported = rust_engine.get('rust_bridge_supported')
+    if 'rust_bridge_supported' in rust_engine and not isinstance(rust_bridge_supported, bool):
+        check.setdefault(
+            'error',
+            f'manifest.json rust_engine.rust_bridge_supported must be a boolean: {rust_bridge_supported!r}',
+        )
+        return
+    manifest_sha = rust_engine.get('binary_sha256')
+    if manifest_sha is not None and not isinstance(manifest_sha, str):
+        check.setdefault(
+            'error',
+            f'manifest.json rust_engine.binary_sha256 must be a string: {manifest_sha!r}',
+        )
+        return
+    engine_path = check.get('engine')
+    engine_sha = check.get('engine_sha256')
+    binary_matches = None
+    if manifest_sha is not None and engine_sha is not None and engine_path is not None:
+        try:
+            in_checkout = Path(engine_path).resolve().is_relative_to(Path(check['checkout']).resolve())
+        except OSError:
+            in_checkout = False
+        if in_checkout:
+            binary_matches = (manifest_sha == engine_sha)
+            if not binary_matches:
+                check.setdefault(
+                    'error',
+                    f'kicad-route-engine sha256 ({engine_sha}) differs from manifest.json '
+                    f'rust_engine.binary_sha256 ({manifest_sha})',
+                )
+    check['rust_engine'] = {
+        'threads_default': threads_default,
+        'rust_bridge_supported': rust_bridge_supported,
+        'binary_sha256': manifest_sha,
+        **({'binary_matches_manifest': binary_matches} if binary_matches is not None else {}),
+    }
+
+
 def check_router_install(check):
     """Bind the router checkout doctor inspected to the image's kicad-route install record.
 
@@ -155,6 +218,7 @@ def doctor(checks_only=False, router_checkout=None):
             checks['kicad-route'] = {'path': str(target_checkout), 'error': str(exc)}
         else:
             check_router_install(checks['kicad-route'])
+            check_router_manifest(checks['kicad-route'])
     report = {"prerequisites": checks,
         "runtime": {"executable": sys.executable, "version": sys.version,
                     "prefix": sys.prefix, "base_prefix": sys.base_prefix,

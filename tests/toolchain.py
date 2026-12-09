@@ -241,6 +241,41 @@ def require_kicad_route():
         bridge = routing_adapter.resolve_native_bridge(check['checkout'])
         if engine is None or not engine.is_file() or bridge is None:
             raise AssertionError(f'kicad-route checkout {checkout} lacks kicad-route-engine or tools/rust_engine_kicad.py')
+        manifest_path = Path(check['checkout']) / 'manifest.json'
+        if manifest_path.is_file() and not manifest_path.is_symlink():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError) as exc:
+                raise AssertionError(f'kicad-route checkout {checkout} has unreadable manifest.json: {exc}') from exc
+            rust_engine = manifest.get('rust_engine') if isinstance(manifest, dict) else None
+            if rust_engine is not None:
+                if not isinstance(rust_engine, dict):
+                    raise AssertionError(f'kicad-route checkout {checkout} manifest.json rust_engine must be an object')
+                threads_default = rust_engine.get('threads_default')
+                if 'threads_default' in rust_engine and (type(threads_default) is not int or threads_default < 1):
+                    raise AssertionError(
+                        f'kicad-route checkout {checkout} manifest.json rust_engine.threads_default '
+                        f'must be a positive integer: {threads_default!r}'
+                    )
+                rust_bridge_supported = rust_engine.get('rust_bridge_supported')
+                if 'rust_bridge_supported' in rust_engine and not isinstance(rust_bridge_supported, bool):
+                    raise AssertionError(
+                        f'kicad-route checkout {checkout} manifest.json rust_engine.rust_bridge_supported '
+                        f'must be a boolean: {rust_bridge_supported!r}'
+                    )
+                manifest_sha = rust_engine.get('binary_sha256')
+                if manifest_sha is not None and not isinstance(manifest_sha, str):
+                    raise AssertionError(
+                        f'kicad-route checkout {checkout} manifest.json rust_engine.binary_sha256 '
+                        f'must be a string: {manifest_sha!r}'
+                    )
+                engine_in_checkout = Path(engine).resolve().is_relative_to(Path(check['checkout']).resolve())
+                if engine_in_checkout and manifest_sha is not None and check.get('engine_sha256') != manifest_sha:
+                    raise AssertionError(
+                        f'kicad-route checkout {checkout} kicad-route-engine sha256 '
+                        f'({check.get("engine_sha256")}) differs from manifest.json '
+                        f'rust_engine.binary_sha256 ({manifest_sha})'
+                    )
         probe = subprocess.run([str(engine), 'route-native', '--help'], capture_output=True, text=True, timeout=30)
         if probe.returncode != 0:
             raise AssertionError(f'kicad-route-engine route-native --help failed: {probe.stderr.strip()[-2000:]}')

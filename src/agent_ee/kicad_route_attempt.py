@@ -2299,6 +2299,7 @@ _RE01_ENGINE_REPEATABLE_FLAGS = frozenset((
 ))
 _RE01_ENGINE_VALUE_FLAGS = frozenset((
     '--rules', '--project', '--limits', '--max-expansions',
+    '--threads', '--bridge-mode',
     '--operation-result', '--save-request', '--native-bridge',
     '--python', '--timeout-ms', '--max-child-output-bytes',
     '--pour-area-loss', '--pour-min-spokes', '--diff-pairs',
@@ -2613,6 +2614,10 @@ def _re01_check_engine_args(tokens, *, host_exe, sb_exe, cwd=None, env=None, dep
                     return f'RE-01 forbids invalid native layer policy: {error}'
             if flag == '--protect' and val not in ('none', 'existing', 'human', 'locked'):
                 return f'RE-01 forbids invalid --protect mode: {val}'
+            if flag == '--bridge-mode' and val not in ('auto', 'rust', 'python'):
+                return f'RE-01 forbids invalid --bridge-mode: {val}'
+            if flag == '--threads' and val != 'auto' and (not re.fullmatch(r'[0-9]{1,9}', val) or int(val) < 1):
+                return f'RE-01 forbids invalid --threads value: {val}'
             if flag == '--python':
                 py_tok = val
             elif flag == '--native-bridge':
@@ -4349,6 +4354,8 @@ def native_tool_argv(request, layout):
         '--python', PYTHON,
         '--timeout-ms', str(int(request['budget_s']) * 1000),
         '--protect', 'existing',
+        '--threads', 'auto',
+        '--bridge-mode', 'auto',
         *(['--layer-policy-json', canonical_json(native_layer_settings(request['layer_policy']))]
           if 'layer_policy' in request else []),
         *(['--diff-pairs', 'auto'] if request.get('diff_pairs') == 'auto' else []),
