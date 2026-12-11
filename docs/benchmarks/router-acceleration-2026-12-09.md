@@ -110,3 +110,48 @@ routing succeeds.
 | `complex_hierarchy` | 3 | 1 (`31f2171c9d802433...`) | `escape_first` | 8,993 / 4,901,625 | 321 / 0 |
 | `tigard_fabrules` | 3 | 1 (`239829202caee3f9...`) | `baseline` | 89,824 / 70,688,438 | 896 / 109 |
 | `sonde_u` | 3 | 1 (`b56187dcb7e98fb7...`) | `via_bias_2x` | 9,793 / 6,053,938 | 228 / 3 |
+
+## Follow-up: refill-aware portfolio selection and multi-core search upgrades — 2026-12-10
+
+Serial rerun on `proximal` reusing the exact same prepared `route-in/` inputs
+(`bench.py reuse` from `~/.local/share/agent-ee/router-accel-after-20261209/`
+into `~/.local/share/agent-ee/router-accel-20261210/`) at host `load1`
+`13.78 -> 14.51`:
+
+- `kicad-route` commit: `7cdca4fa6771ff416448b7de0136f550ed294b9a` (rebased cleanly from `f427c0f78f015a337b8af52b892cb761965f8952` onto `c5c6c55431cd46bed03358c2b9566a8d7c3e4051`, zero `rust-engine` diff)
+- `kicad-route-engine` SHA-256: `296178e4c3650a1ac3e4efea0d3c5b5b13690aedb5bcd44ad138f7f9206b9a87`
+- Toolchain: `rustc 1.99.1`, `kicad-cli` / `pcbnew` `10.0.8`, Python `3.14.4`, `--threads auto` (`8`), `--bridge-mode auto`
+
+### Result in brief (2026-12-10)
+
+- **Refill-aware portfolio selection resolved the `sonde_u` zoned-board regression and improved `flat_hierarchy`**:
+  - `sonde_u`: `3` vias / `526.08 mm` / `4.3 s` (with `311 ms` `rust_refill_repair`) -> **`2` vias / `507.85 mm` / `3.5 s`** (`0` refill repairs, `-1` via and `-18.23 mm` vs 2026-12-09 After; `-4.25 mm` vs single-thread Before; `fewest_pins_bidir_global`).
+  - `flat_hierarchy`: `10` vias / `1526.04 mm` (`42,345` expansions) -> **`9` vias / `1511.48 mm`** (`27,470` expansions, `-1` via and `-14.56 mm` vs 2026-12-09 After; `-1` via and `-32.22 mm` vs single-thread Before; `via_bias_half`).
+- **Passing set unchanged (2 of 6 chosen, 1 of 2 stated-fab-rules, plus `sonde_u`)**:
+  `complex_hierarchy` (`0` vias, `1057.49 mm`, `3.4 s`), `flat_hierarchy` (`9` vias, `1511.48 mm`), `tigard_fabrules` (`109` vias, `1884.41 mm`, `3.7 s`), and `sonde_u` (`2` vias, `507.85 mm`, `3.5 s`) pass with `0` open connections and `0` introduced DRC errors.
+- **Boards still failing under unchanged `100,000` expansion / `100,000,000` work limits**:
+  `esp_prog` and `esp_prog_fabrules` remain `unroutable` (exit `3`, enclosed surface pad `U2-2` in `0.1 s`). `tigard`, `esp32_devkit_lipo`, and `stickhub` reach deeper partial completion without `work_exhausted` (`38.6M`, `41.8M`, and `25.1M` work at `100,000` expansions) but still hit `budget_exhausted` (exit `4`).
+- **Determinism at `--threads 8`**: 3 repeated runs each on `flat_hierarchy`, `complex_hierarchy`, `tigard_fabrules`, and `sonde_u` produced `1` unique `.kicad_pcb` SHA-256 per board.
+
+### Outcomes and phase telemetry (2026-12-10)
+
+| Board | Status (exit) | Opens | DRC errors (new) | Vias | Track mm | Wall (s) | `native_export` / `rust_route` / `apply_validate` / `refill_repair` (ms) | Winning arm | Expanded / work |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |
+| `complex_hierarchy` | `complete` (0) | 0 | 0 (0) | 0 | 1057.49 | 3.4 | 817 / 476 / 1922 / — | `baseline` | 8,993 / 4,968,928 |
+| `flat_hierarchy` | `complete` (0) | 0 | 2 (0) | 9 | 1511.48 | 20.8 | 1072 / 2286 / 5775 / 2760 | `via_bias_half` | 27,470 / 39,342,774 |
+| `tigard` | `budget_exhausted` (4) | — | — | — | — | 5.4 | 52 / 5128 / — / — | `fewest_pins_wide_first` | 100,000 / 38,616,137 |
+| `esp32_devkit_lipo` | `budget_exhausted` (4) | — | — | — | — | 3.2 | 822 / 2238 / — / — | `fewest_pins_bidir_global` | 100,000 / 41,785,430 |
+| `stickhub` | `budget_exhausted` (4) | — | — | — | — | 3.8 | 887 / 2793 / — / — | `via_bias_half` | 100,000 / 25,122,079 |
+| `esp_prog` | `unroutable` (3) | — | — | — | — | 0.1 | 8 / 0 / — / — | `fewest_pins_wide_first` | 0 / 417 |
+| `sonde_u` | `complete` (0) | 0 | 36 (0) | 2 | 507.85 | 3.5 | 727 / 1152 / 1416 / — | `fewest_pins_bidir_global` | 8,983 / 4,298,040 |
+| `esp_prog_fabrules` | `unroutable` (3) | — | — | — | — | 0.1 | 9 / 1 / — / — | `fewest_pins_wide_first` | 0 / 417 |
+| `tigard_fabrules` | `complete` (0) | 0 | 6 (0) | 109 | 1884.41 | 3.7 | 32 / 2678 / 810 / — | `baseline` | 89,824 / 70,688,438 |
+
+### Determinism verification (`--threads 8`, 3 repeated runs, 2026-12-10)
+
+| Board | Repeats | Unique board SHA-256 | Winning arm | Expanded / work | Tracks / vias |
+| --- | ---: | ---: | --- | --- | --- |
+| `flat_hierarchy` | 3 | 1 (`dd409a939c913731...`) | `via_bias_half` | 27,470 / 39,295,334 | 375 / 9 |
+| `complex_hierarchy` | 3 | 1 (`e9e7916523e626a5...`) | `baseline` | 8,993 / 4,968,928 | 321 / 0 |
+| `tigard_fabrules` | 3 | 1 (`239829202caee3f9...`) | `baseline` | 89,824 / 70,688,438 | 896 / 109 |
+| `sonde_u` | 3 | 1 (`4967d6fdc6bcde4a...`) | `fewest_pins_bidir_global` | 8,983 / 4,298,040 | 219 / 2 |
