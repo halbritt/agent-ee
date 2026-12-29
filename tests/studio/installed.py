@@ -126,12 +126,21 @@ def inspect(page, project, output):
         shot(name)
     view('model')
     page.locator('#scene canvas').wait_for()
-    page.locator('#viewport').press('ArrowRight')
-    page.locator('#viewport').press('+')
+    viewport = page.locator('#viewport')
+    viewport.press('ArrowRight')
+    viewport.press('+')
+    shot('model-zoom')
+    viewport.press('f')
     picture = download(page, page.locator('#snapshot'), filename='board-view.png')
     assert picture.startswith(b'\x89PNG')
     (output / 'snapshot.png').write_bytes(picture)
     shot('model')
+    for _ in range(7):
+        viewport.press('ArrowDown')
+    underside = download(page, page.locator('#snapshot'), filename='board-view.png')
+    assert underside.startswith(b'\x89PNG') and underside != picture
+    (output / 'underside.png').write_bytes(underside)
+    shot('model-back')
     view('nets')
     metrics = {row['label']: row['value'] for row in project['output']['metrics']}
     length = float(page.locator('#net-length').inner_text().split()[0])

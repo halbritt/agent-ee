@@ -19,6 +19,17 @@ export async function display(container, url, signal, fail) {
   const gltf = await new GLTFLoader(manager).parseAsync(await response.arrayBuffer(), '');
   signal.throwIfAborted();
   const model = gltf.scene;
+  // KiCad exports each silkscreen marking as a transparent primitive and
+  // each mask as a sheet. A depth sort on their centers can draw the sheet
+  // over the far half of the lettering. Draw these layers inside out, on
+  // both faces. Preserve the exported materials and normal depth testing.
+  model.traverse((node) => {
+    if (!node.isMesh || !node.material?.transparent) return;
+    const index = gltf.parser.associations.get(node)?.meshes;
+    const name = gltf.parser.json.meshes[index]?.name || '';
+    if (/_soldermask$/i.test(name)) node.renderOrder = -2;
+    if (/_silkscreen$/i.test(name)) node.renderOrder = -1;
+  });
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
   const radius = size.length() / 2;
