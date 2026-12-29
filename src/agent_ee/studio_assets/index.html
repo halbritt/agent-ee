@@ -131,13 +131,14 @@
         <span class="state" id="state"></span>
         <h1 tabindex="-1"></h1>
         <p id="description"></p>
-      </div>
-      <div class="timeline">
-        <h2>Build stages</h2>
-        <ol id="stages"></ol>
-      </div>
-      <div id="job-actions">
         <p id="job-error" role="alert" class="error" hidden></p>
+        <div id="review-links" role="group" aria-label="Review this build" hidden></div>
+      </div>
+      <details id="progress" class="timeline" open>
+        <summary>Build stages <span id="stage-count"></span></summary>
+        <ol id="stages"></ol>
+      </details>
+      <div id="job-actions">
         <button id="cancel" class="border wide" hidden>Cancel build</button>
         <button id="edit" class="border wide" hidden><svg aria-hidden="true"><use href="#note"/></svg>Edit as new board</button>
       </div>

@@ -28,11 +28,11 @@ export async function display(container, url, signal, fail) {
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = .95;
   const scene = new THREE.Scene();
-  scene.add(model, new THREE.HemisphereLight(0xe0f5ff, 0xa2a8a8, 1.8));
+  scene.add(model, new THREE.HemisphereLight(0xe0f5ff, 0xa2a8a8, 1.25));
   const key = new THREE.DirectionalLight(0xfff3df, 3.2);
-  const fill = new THREE.DirectionalLight(0xc8e0ff, 1.8);
+  const fill = new THREE.DirectionalLight(0xc8e0ff, 1.45);
   key.position.set(2, 4, 3);
   fill.position.set(-3, -3, -2);
   scene.add(key, fill);
@@ -66,7 +66,7 @@ export async function display(container, url, signal, fail) {
       const point = new THREE.Vector3(x, y, z).multiply(size).applyQuaternion(inverse);
       distance = Math.max(distance, point.z + Math.max(Math.abs(point.x) / camera.aspect, Math.abs(point.y)) / tangent);
     }
-    camera.position.copy(direction.multiplyScalar(distance * 1.12));
+    camera.position.copy(direction.multiplyScalar(distance * 1.07));
     controls.update();
     render();
   }

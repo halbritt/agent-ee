@@ -150,9 +150,18 @@ async function inspect(view, target) {
     controls = viewer;
     $('snapshot').hidden = !model;
     status.hidden = true;
-    $('guide').textContent = model ? 'Drag to orbit · Scroll to zoom · Right-drag to pan'
-      : nets ? 'Top view · Pad centers, traces and vias · Pours hidden'
-      : view.key.startsWith('copper') ? 'Board coordinates, viewed from above' : 'Zoom in, then drag to pan';
+    if (model) {
+      const touch = matchMedia('(pointer: coarse), (max-width: 550px)');
+      function guide() {
+        $('guide').textContent = touch.matches ? 'Drag to orbit · Pinch to zoom · Pan with two fingers'
+          : 'Drag to orbit · Scroll to zoom · Right-drag to pan';
+      }
+      touch.addEventListener('change', guide, { signal });
+      guide();
+    } else {
+      $('guide').textContent = nets ? viewer.guide
+        : view.key.startsWith('copper') ? 'Board coordinates, viewed from above' : 'Zoom in, then drag to pan';
+    }
     for (const id of ['zoom-in', 'zoom-out', 'fit-view']) $(id).disabled = false;
     $('media').dataset.ready = 'true';
   } catch (error) {

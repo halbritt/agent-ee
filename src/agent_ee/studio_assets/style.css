@@ -328,6 +328,14 @@ dd { font-size: 1.23rem; font-weight: 700; letter-spacing: -.012em; line-height:
 .trace .probe strong { font: bold .96rem var(--mono); color: #86480e; }
 .trace text { text-anchor: middle; fill: #475c63; font: 14px var(--mono); }
 .trace .axis { stroke: #d8e1df; }
+.trace text.voltage { text-anchor: end; }
+.trace { container-type: inline-size; }
+@container (max-width: 560px) {
+  .trace .minor-mark { display: none; }
+  .trace text { font-size: 22px; }
+  .trace text.end-time { text-anchor: end; }
+  .trace .probe { padding-top: 4px; }
+}
 #chart svg { width: 100%; max-height: 188px; }
 #chart text { text-anchor: middle; fill: #475c63; font: 14px var(--mono); }
 #chart .annotation { fill: currentColor; font-weight: bold; }
@@ -394,16 +402,20 @@ dd { font-size: 1.23rem; font-weight: 700; letter-spacing: -.012em; line-height:
 #net-panel input::placeholder { color: #a1bcc1; }
 #net-layers { display: flex; flex-wrap: wrap; gap: 7px; }
 #net-layers button { flex: auto; font: .86rem var(--mono); border: 1px solid #41565b; padding: 8px 7px; }
-#net-layers button[aria-pressed=true] { background: #21363d; color: #fff; }
+#net-layers button[aria-pressed=true] { background: #213a42; color: #fff; border-color: #648087; }
 #net-layers button::before {
   content: "";
   border-radius: 3px;
   background: var(--layer);
-  width: 12px;
-  height: 12px;
+  width: 15px;
+  height: 15px;
+  color: #061921;
+  font: 900 13px/15px sans-serif;
 }
+#net-layers button[aria-pressed=true]::before { content: "✓"; }
 #net-layers button[aria-pressed=false]::before { background: transparent; border: 1px solid var(--layer); }
-#net-layers button:hover:enabled { background: #2b494f; }
+#net-layers button:hover:enabled { border-color: var(--layer); }
+#net-layers button[aria-pressed=false]:hover { background: #15272e; }
 #net-metrics { display: grid; grid-template-columns: auto auto; gap: 10px 12px; padding: 4px; }
 #net-metrics dt { font-size: .82rem; color: #adc5c8; }
 #net-metrics dd { font: .95rem var(--mono); margin: 2px 0 0; letter-spacing: 0; color: #f4fbf9; }
@@ -433,7 +445,35 @@ a.net-link, button.net-link { color: var(--accent); margin: 0; padding: 4px; tex
 .state[data-state=failed], .state[data-state=fail], li[data-state=failed] .step { background: #ffe8e1; color: #973326; }
 .state[data-state=running], .state[data-state=queued], .state[data-state=cancelling] { color: #125a86; background: #e1f1fb; }
 .state[data-state=warning], .state[data-state=unknown] { background: #fff0d3; color: #8e5100; }
-.timeline { border-top: 1px solid var(--line); padding-top: 23px; }
+.timeline { border-top: 1px solid var(--line); padding-top: 18px; }
+.timeline summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 10px;
+  padding: 5px 0;
+  font-weight: 650;
+  font-size: 1.05rem;
+}
+.timeline summary::-webkit-details-marker { display: none; }
+.timeline summary::before {
+  width: 7px;
+  height: 7px;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(-45deg);
+}
+.timeline[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+#stage-count { font-size: .84rem; font-weight: 500; color: var(--muted); margin-left: auto; }
+#review-links { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 10px; }
+#review-links button { margin: 0; padding: 6px 0; text-align: left; border-radius: 4px; }
+#review-links button:hover { background: #fff1d6; color: #6d3c00; }
+.build-notes, .physical { scroll-margin-top: 16px; }
+.build-notes { border-left: 3px solid #d9a84c; padding: 4px 12px; margin: 12px 0 18px; }
+.build-notes:first-child { margin-top: 0; }
+.build-notes h2 { font-size: 1rem; }
+.build-notes p { margin-top: 4px; }
 #stages { list-style: none; padding: 0; margin-top: 17px; }
 #stages li { display: grid; grid-template-columns: 25px 1fr auto; align-items: baseline; row-gap: 5px; column-gap: 10px; padding-bottom: 17px; font-size: .94rem; }
 #stages li:last-child { padding-bottom: 0; }
@@ -442,8 +482,8 @@ li[data-state=running] .step { background: #196da2; color: #fff; box-shadow: 0 0
 li[data-state=pending] strong { color: var(--muted); font-weight: normal; }
 .duration { color: var(--muted); font: .8rem var(--mono); }
 #stages p { grid-column: 2 / -1; font-size: .87rem; }
-#job-actions { margin-top: auto; }
-#job-error { margin-bottom: 14px; }
+#job:has(#state[data-state=complete]) #job-actions { margin-top: auto; }
+#job-error { margin-top: 12px; white-space: pre-wrap; padding: 10px 12px; background: #fff1ee; border-radius: 7px; }
 .error, #bytes.error { color: #a73320; }
 .warning { color: #864b00; }
 .notice { font-size: .92rem; color: #724500; background: #fff4df; padding: 12px; border-radius: 8px; overflow-wrap: anywhere; }
@@ -553,8 +593,11 @@ dialog h2 { font-size: 1.4rem; }
   .mark { width: 28px; }
   nav { gap: 1px; }
   nav button { padding: 8px; }
-  #job { gap: 18px; }
-  .timeline { padding-top: 16px; }
+  #job { gap: 13px; padding-block: 16px; }
+  .job-summary h1 { margin-top: 9px; }
+  .timeline { padding-top: 8px; }
+  .timeline summary { min-height: 40px; }
+  #review-links { gap: 0 16px; margin-top: 5px; }
   #stages { margin-top: 11px; }
   #stages li { padding-bottom: 9px; }
   .tabs { gap: 2px 16px; }
@@ -575,6 +618,7 @@ dialog h2 { font-size: 1.4rem; }
   #legend, #guide { font-size: .83rem; }
   .toolbar { gap: 7px; }
   .toolbar .actions { flex-direction: column; }
+  #media .toolbar:has(#views > button:last-child:nth-child(-n+3)) .actions { flex-direction: row; }
   #drawing { margin: 0 -7px; }
   .dimension { font-size: 25px; }
   .schematic text { font-size: 24px; }
@@ -586,12 +630,17 @@ dialog h2 { font-size: 1.4rem; }
   #estimates { gap: 34px; }
 }
 @media (max-width: 395px) {
-  #tools::before, #plans svg, #new svg { display: none; }
-  #tools { padding: 13px 11px; }
-  #tools .dot { width: 11px; height: 11px; }
+  #plans svg, #new svg { display: none; }
+  #tools { padding: 10px 6px; }
   #new { margin-left: 4px; }
   .tabs { column-gap: 8px; }
   .tabs button { font-size: .83rem; }
+}
+@media (max-width: 355px) {
+  #tools::before { display: none; }
+  #tools { padding: 13px 11px; }
+  #tools .dot { width: 11px; height: 11px; }
+  .brand { font-size: 1.18rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; }
