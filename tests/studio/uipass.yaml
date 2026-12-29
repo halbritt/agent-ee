@@ -1,0 +1,51 @@
+schema_version: 1
+app:
+  serve: [/usr/bin/python3, fixture.py, --port, "{port}"]
+  ready_path: /fixture/
+timeouts:
+  startup: 120
+  case: 30
+  total: 360
+viewports:
+  desktop: {width: 1440, height: 960}
+  phone: {width: 390, height: 844}
+surfaces:
+  design:
+    states:
+      starter:
+        route: /fixture/
+        ready: '#drawing svg'
+      circuit:
+        route: /fixture/
+        actions:
+          - {type: fill, selector: '#value-resistance_ohm', value: '22000'}
+          - {type: click, selector: '[data-plan="circuit"]'}
+        ready: '#drawing .schematic'
+      prose:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '[data-mode="prose"]'}
+        ready: '#subscription'
+  results:
+    states:
+      history:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+        ready: 'dialog .history'
+      failure:
+        route: '/fixture/#build/failed'
+        ready: '#job-error'
+      render:
+        route: '/fixture/#build/finished'
+        ready: '#scene img'
+      model:
+        route: '/fixture/#build/finished'
+        actions:
+          - {type: click, selector: '[data-view="model"]'}
+        ready: '#scene canvas'
+      files:
+        route: '/fixture/#build/finished'
+        actions:
+          - {type: click, selector: '#job:not([hidden]) ~ #workspace [data-tab="files"]'}
+        ready: '#files a'

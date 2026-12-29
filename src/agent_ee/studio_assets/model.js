@@ -1,0 +1,114 @@
+// Load the existing local three.js modules only when the user opens a GLB.
+import * as THREE from 'three';
+import { GLTFLoader } from '/vendor/GLTFLoader.js';
+import { OrbitControls } from '/vendor/OrbitControls.js';
+
+export async function display(container, url, signal, fail) {
+  // KiCad exports a self-contained GLB. A model cannot redirect the browser to
+  // arbitrary external textures or other files from the local workspace.
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((source) => {
+    if (/^blob:|^data:image\//.test(source)) return source;
+    throw new Error('A self-contained KiCad model is required.');
+  });
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
+  if (!context) throw new Error('WebGL 2 is unavailable. Choose a still view or enable hardware acceleration.');
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error('Could not load the model (HTTP ' + response.status + ').');
+  const gltf = await new GLTFLoader(manager).parseAsync(await response.arrayBuffer(), '');
+  signal.throwIfAborted();
+  const model = gltf.scene;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const radius = size.length() / 2;
+  if (!radius || !Number.isFinite(radius)) throw new Error('The exported model has no visible geometry.');
+  model.position.sub(box.getCenter(new THREE.Vector3()));
+
+  const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  const scene = new THREE.Scene();
+  scene.add(model, new THREE.HemisphereLight(0xe0f5ff, 0xa2a8a8, 1.8));
+  const key = new THREE.DirectionalLight(0xfff3df, 3.2);
+  const fill = new THREE.DirectionalLight(0xc8e0ff, 1.8);
+  key.position.set(2, 4, 3);
+  fill.position.set(-3, -3, -2);
+  scene.add(key, fill);
+  const studio = new THREE.Scene();
+  studio.background = new THREE.Color(0xa4a6a8);
+  const generator = new THREE.PMREMGenerator(renderer);
+  const reflection = generator.fromScene(studio);
+  generator.dispose();
+  scene.environment = reflection.texture;
+  const camera = new THREE.PerspectiveCamera(34, 1, radius / 1000, radius * 1000);
+  const controls = new OrbitControls(camera, canvas);
+  controls.minDistance = radius / 20;
+  controls.maxDistance = radius * 20;
+  let frame;
+  function render() {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => renderer.render(scene, camera));
+  }
+
+  // Fit every corner of the saved model's bounding box in the perspective
+  // frustum. KiCad GLB coordinates are Y up.
+  function fit() {
+    const direction = new THREE.Vector3(.78, 1.35, 1.45).normalize();
+    controls.target.set(0, 0, 0);
+    camera.position.copy(direction);
+    camera.lookAt(controls.target);
+    const inverse = camera.quaternion.clone().invert();
+    const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    let distance = 0;
+    for (const x of [-.5, .5]) for (const y of [-.5, .5]) for (const z of [-.5, .5]) {
+      const point = new THREE.Vector3(x, y, z).multiply(size).applyQuaternion(inverse);
+      distance = Math.max(distance, point.z + Math.max(Math.abs(point.x) / camera.aspect, Math.abs(point.y)) / tangent);
+    }
+    camera.position.copy(direction.multiplyScalar(distance * 1.12));
+    controls.update();
+    render();
+  }
+  function zoom(factor) {
+    camera.position.sub(controls.target).multiplyScalar(1 / factor).add(controls.target);
+    controls.update();
+  }
+  function resize() {
+    const width = container.clientWidth, height = container.clientHeight;
+    if (!width || !height) return;
+    const previous = camera.aspect;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(width, height, false);
+    if (Math.abs(previous - camera.aspect) > .01) fit();
+    else render();
+  }
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Interactive 3D model exported from KiCad');
+  container.append(canvas);
+  controls.addEventListener('change', render);
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  resize();
+  fit();
+  canvas.addEventListener('webglcontextlost', () =>
+    fail('The graphics context stopped. Select 3D again or open a still view.'), { signal });
+  signal.addEventListener('abort', () => {
+    observer.disconnect();
+    controls.dispose();
+    cancelAnimationFrame(frame);
+    reflection.dispose();
+    model.traverse((node) => {
+      node.geometry?.dispose();
+      if (!node.material) return;
+      for (const material of [node.material].flat()) {
+        for (const field of Object.values(material)) if (field?.isTexture) field.dispose();
+        material.dispose();
+      }
+    });
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }, { once: true });
+  return { fit, zoom };
+}

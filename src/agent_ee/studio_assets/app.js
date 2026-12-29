@@ -1,0 +1,435 @@
+import { showDraft } from './draft.js';
+import { showMedia, closeMedia } from './preview.js';
+import { renderReport } from './report.js';
+
+const $ = (id) => document.getElementById(id);
+const one = (selector) => document.querySelector(selector);
+const editor = $('intent');
+const titles = {
+  running: 'Building', queued: 'Queued', cancelling: 'Cancelling',
+  cancelled: 'Cancelled', failed: 'Build failed', complete: 'Build complete',
+};
+const active = (job) => ['queued', 'cancelling', 'running'].includes(job.state);
+let config, current, timer, mode = 'starter', plan = 'outline';
+let loading = false, posting = false, revision = 0;
+
+function element(tag, text, className) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (className) e.className = className;
+  return e;
+}
+
+function choose(group, selected) {
+  for (const button of group.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(selected === button));
+  }
+}
+
+async function api(path, body) {
+  const options = { cache: 'no-store', signal: AbortSignal.timeout(30000) };
+  if (body) {
+    options.method = 'POST';
+    options.headers = { 'Content-Type': 'application/json', 'X-Agent-EE': 'studio' };
+    options.body = JSON.stringify(body);
+  }
+  let result, response;
+  try {
+    response = await fetch('api/' + path, options);
+    result = await response.json();
+  } catch {
+    throw new Error('Lost contact with Studio. Check the local server, then try again.');
+  }
+  if (!response.ok) throw new Error(result.error || 'Studio returned HTTP ' + response.status);
+  return result;
+}
+
+function message(id, text) {
+  $(id).textContent = text || '';
+  $(id).hidden = !text;
+}
+
+function live(text) {
+  if ($('live').textContent !== text) $('live').textContent = text;
+}
+
+// Native dialogs keep focus inside, support Escape, and restore the opener.
+function dialog(title, ...children) {
+  $('dialog-title').textContent = title;
+  $('dialog-body').replaceChildren(...children);
+  if (!$('dialog').open) $('dialog').showModal();
+}
+
+$('dismiss').onclick = () => $('dialog').close();
+$('dialog').onclick = (event) => {
+  if (event.target !== $('dialog')) return;
+  const rect = $('dialog').getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) $('dialog').close();
+};
+
+function toolchain() {
+  const rows = config.tools.map((tool) => {
+    const row = element('div', '', 'tool');
+    const dot = element('span', '', 'dot');
+    dot.dataset.ok = tool.ok;
+    row.append(dot, element('strong', tool.name), element('span', tool.version || (tool.ok ? 'Found' : 'Unavailable')));
+    if (tool.detail) row.append(element('p', tool.detail));
+    return row;
+  });
+  const refresh = element('button', 'Refresh status', 'border');
+  refresh.onclick = () => refreshConfig(toolchain);
+  dialog('Local toolchain', element('p', 'agent-ee ' + config.version),
+    ...rows, element('p', config.prose ? 'Prose generation is enabled.' : config.prose_reason), refresh);
+}
+
+function historyList() {
+  const list = element('div', '', 'history');
+  for (const job of config.jobs) {
+    const link = element('a', '');
+    link.href = '#build/' + encodeURIComponent(job.id);
+    link.onclick = () => $('dialog').close();
+    const name = element('strong', job.name);
+    const state = element('span', titles[job.state] || job.state, 'state');
+    state.dataset.state = job.state;
+    link.append(name, state, element('small', new Date(job.created).toLocaleString()));
+    list.append(link);
+  }
+  if (!list.childElementCount) list.append(element('p', 'Start a build to save it in this workspace.'));
+  dialog('Recent builds', list);
+}
+
+function applyHealth() {
+  one('#tools .dot').dataset.ok = config.ready;
+  $('tools').setAttribute('aria-label', config.ready ? 'Toolchain ready' : 'Toolchain needs attention');
+  const badge = one('#builds .count');
+  badge.textContent = config.jobs.length;
+  badge.hidden = !config.jobs.length;
+  message('subscription', config.prose ? 'Building sends this brief to your signed-in Codex subscription.'
+    : config.prose_reason || 'Run agent-ee studio --allow-prose with a signed-in Codex subscription to enable builds from text.');
+  $('blocking').hidden = config.ready;
+  $('blocking').replaceChildren();
+  if (!config.ready) {
+    const link = element('button', 'Check toolchain', 'quiet');
+    link.type = 'button';
+    link.onclick = toolchain;
+    $('blocking').append('Setup is incomplete. ', link);
+  }
+  $('start').disabled = posting || !config.ready || (mode === 'prose' && !config.prose);
+}
+
+async function refreshConfig(next) {
+  try {
+    config = await api('config');
+    applyHealth();
+    next();
+  } catch (error) {
+    dialog('Workspace unavailable', element('p', error.message));
+  }
+}
+
+$('tools').onclick = toolchain;
+$('builds').onclick = () => refreshConfig(historyList);
+
+// Form controls come from the local starter definition, including its bounds.
+function configure() {
+  one('#starter h2').textContent = config.starter.title;
+  one('#starter p').textContent = config.starter.description;
+  const fields = config.starter.fields.map((spec) => {
+    const label = element('label', spec.label, 'field');
+    const group = element('span', '', 'control');
+    const control = document.createElement(spec.type === 'select' ? 'select' : 'input');
+    control.id = 'value-' + spec.id;
+    control.name = spec.id;
+    control.required = true;
+    if (spec.type === 'select') {
+      for (const choice of spec.options) control.add(new Option(choice.label, choice.value));
+    } else {
+      control.type = spec.type;
+      for (const key of ['step', 'min', 'max']) {
+        if (spec[key] !== undefined) control[key] = spec[key];
+      }
+    }
+    group.append(control);
+    if (spec.unit) group.append(element('span', spec.unit));
+    label.append(group);
+    if (spec.help) label.append(element('small', spec.help));
+    return label;
+  });
+  $('parameters').replaceChildren(...fields);
+  reset();
+}
+
+function inputValues() {
+  return Object.fromEntries(config.starter.fields.map((field) => {
+    const input = $('value-' + field.id);
+    return [field.id, field.type === 'number' ? input.valueAsNumber : input.value];
+  }));
+}
+
+function reset(job) {
+  for (const field of config.starter.fields) {
+    $('value-' + field.id).value = job?.values?.[field.id] ?? field.default;
+  }
+  $('name').value = job?.name || config.starter.title;
+  $('requirements').value = job?.requirements || '';
+  switchMode(job?.mode || 'starter');
+}
+
+function switchMode(nextMode) {
+  if (nextMode !== mode) {
+    const name = $('name');
+    if (nextMode === 'prose' && name.value === config.starter.title) name.value = 'Untitled board';
+    if (nextMode === 'starter' && name.value === 'Untitled board') name.value = config.starter.title;
+  }
+  mode = nextMode;
+  const prose = mode === 'prose';
+  $('starter').hidden = prose;
+  $('prose').hidden = !prose;
+  $('requirements').disabled = !prose;
+  for (const field of config.starter.fields) $('value-' + field.id).disabled = prose;
+  $('privacy').textContent = prose ? 'Uses your Codex subscription' : 'Runs locally without a model';
+  choose($('modes'), one('[data-mode="' + mode + '"]'));
+  applyHealth();
+  updateDesign();
+}
+
+function updateDesign() {
+  message('form-error', '');
+  const brief = $('requirements');
+  const size = new TextEncoder().encode(brief.value).length;
+  const oversize = size > 32768;
+  $('save-brief').disabled = !size;
+  $('use-example').hidden = !!brief.value.trim();
+  $('bytes').textContent = (size / 1024).toFixed(1) + ' / 32 KiB';
+  $('bytes').classList.toggle('error', oversize);
+  brief.setCustomValidity(oversize ? 'Shorten the brief to 32 KiB or less.'
+    : brief.value.trim() ? '' : 'Describe the circuit to build.');
+  $('name').setCustomValidity($('name').value.trim() ? '' : 'Enter a board name.');
+  const valid = config.starter.fields.every(({id}) => $('value-' + id).validity.valid);
+  showDraft(config.starter, inputValues(), mode, plan, valid);
+}
+
+editor.oninput = updateDesign;
+$('defaults').onclick = () => reset();
+$('modes').onclick = (event) => {
+  const button = event.target.closest('[data-mode]');
+  if (button) switchMode(button.dataset.mode);
+};
+$('plans').onclick = (event) => {
+  const button = event.target.closest('[data-plan]');
+  if (button) {
+    plan = button.dataset.plan;
+    choose($('plans'), button);
+    if (current) {
+      showDraft(config.starter, current.values, current.mode, plan, true, true);
+      $('response').hidden = $('advice').hidden = true;
+    } else updateDesign();
+  }
+};
+$('use-example').onclick = () => {
+  if ($('requirements').value.trim()) return;
+  const paragraphs = [...document.querySelectorAll('#example dd')];
+  $('requirements').value = paragraphs.map((p) => p.textContent).join('\n\n');
+  if ($('name').value === 'Untitled board') $('name').value = 'Power indicator';
+  updateDesign();
+  $('requirements').focus();
+};
+$('save-brief').onclick = () => {
+  const blob = new Blob([$('requirements').value], { type: 'text/plain;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'REQUIREMENTS.md';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+$('choose').onclick = () => $('import').click();
+$('import').onchange = async () => {
+  const file = $('import').files[0];
+  if (!file) return;
+  $('import').value = '';
+  if (file.size > 32768) return message('form-error', 'Choose a text file of 32 KiB or less.');
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    $('requirements').value = text;
+    updateDesign();
+    $('requirements').focus();
+  } catch {
+    message('form-error', 'Choose a readable UTF-8 text file.');
+  }
+};
+
+editor.onsubmit = async (event) => {
+  event.preventDefault();
+  if ($('start').disabled || posting) return;
+  const data = { name: $('name').value.trim(), mode };
+  if (mode === 'prose') data.requirements = $('requirements').value;
+  else data.values = inputValues();
+  posting = true;
+  editor.setAttribute('aria-busy', 'true');
+  applyHealth();
+  message('form-error', '');
+  try {
+    const job = await api('jobs', data);
+    remember(job);
+    location.hash = 'build/' + encodeURIComponent(job.id);
+  } catch (error) {
+    message('form-error', error.message);
+  } finally {
+    posting = false;
+    editor.removeAttribute('aria-busy');
+    applyHealth();
+  }
+};
+
+function remember(job) {
+  config.jobs = [job, ...config.jobs.filter(({id}) => id !== job.id)];
+  applyHealth();
+}
+
+function showJob(job, fresh) {
+  current = job;
+  $('loading').hidden = $('editor').hidden = true;
+  $('workspace').hidden = $('job').hidden = $('new').hidden = false;
+  $('state').textContent = titles[job.state] || job.state;
+  $('state').dataset.state = job.state;
+  if (fresh) {
+    document.title = job.name + ' · agent-ee Studio';
+    one('#job h1').textContent = job.name;
+    one('#job h1').focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  $('description').textContent = job.message || '';
+  message('job-error', job.error);
+  $('cancel').hidden = !active(job);
+  $('cancel').disabled = job.state === 'cancelling';
+  $('cancel').textContent = job.state === 'cancelling' ? 'Cancelling…' : 'Cancel build';
+  $('edit').hidden = active(job);
+  one('.timeline').hidden = !job.stages.length;
+  // Update each stage in place so expanded diagnostics and keyboard focus
+  // survive a poll, even on long placement and routing runs.
+  if (fresh) $('stages').replaceChildren();
+  job.stages.forEach((stage, index) => {
+    let row = $('stages').children[index];
+    if (!row) {
+      row = element('li', '');
+      row.append(element('span', '', 'step'), element('strong', ''), element('span', '', 'duration'), element('p', ''));
+      $('stages').append(row);
+    }
+    row.dataset.state = stage.state;
+    const [marker, name, time, detail] = row.children;
+    marker.textContent = ({ complete: '✓', failed: '!', cancelled: '×' })[stage.state] || index + 1;
+    name.textContent = stage.label;
+    time.textContent = stage.seconds != null ? Math.round(stage.seconds * 10) / 10 + ' s' : '';
+    detail.textContent = stage.detail || '';
+    detail.hidden = !stage.detail;
+    row.setAttribute('aria-label', stage.label + ', ' + stage.state + ', ' + time.textContent + ' ' + detail.textContent);
+  });
+  live(titles[job.state] + ' ' + job.name + ' ' + $('description').textContent);
+  const media = showMedia(job.output);
+  $('draft').hidden = $('response').hidden = $('advice').hidden = true;
+  if (!media && active(job)) {
+    showDraft(config.starter, job.values || {}, job.mode, plan, true, true);
+    $('response').hidden = $('advice').hidden = true;
+  }
+  renderReport(job, config.starter, fresh);
+}
+
+async function poll(id, fresh) {
+  const request = ++revision;
+  try {
+    const job = await api('jobs/' + encodeURIComponent(id));
+    if (request !== revision) return;
+    showJob(job, fresh);
+    if (active(job)) timer = setTimeout(() => poll(id, false), 1600);
+    else remember(job);
+  } catch (error) {
+    if (request !== revision) return;
+    if (fresh) loadError(error);
+    else {
+      message('job-error', error.message + ' Retrying…');
+      timer = setTimeout(() => poll(id, false), 5000);
+    }
+  }
+}
+
+$('cancel').onclick = async () => {
+  $('cancel').disabled = true;
+  clearTimeout(timer);
+  const request = ++revision;
+  const id = current.id;
+  try {
+    const job = await api('jobs/' + encodeURIComponent(id) + '/cancel', {});
+    if (request !== revision) return;
+    showJob(job, false);
+  } catch (error) {
+    if (request !== revision) return;
+    message('job-error', error.message);
+    $('cancel').disabled = false;
+  }
+  timer = setTimeout(() => poll(id, false), 1600);
+};
+
+$('edit').onclick = () => {
+  reset(current);
+  location.hash = '';
+};
+$('new').onclick = () => {
+  reset();
+  location.hash = '';
+};
+
+function loadError(error) {
+  $('loading').hidden = false;
+  one('#loading p').textContent = error.message;
+  one('#loading .spinner').hidden = true;
+  one('#loading button').hidden = false;
+  one('#loading button').onclick = () => location.reload();
+}
+
+function navigate() {
+  if (!config) return;
+  clearTimeout(timer);
+  revision++;
+  closeMedia();
+  current = undefined;
+  $('dialog').close();
+  const hash = location.hash.slice(1);
+  $('loading').hidden = true;
+  $('job').hidden = true;
+  if (hash.startsWith('build/')) {
+    $('editor').hidden = $('workspace').hidden = true;
+    $('new').hidden = false;
+    $('loading').hidden = false;
+    try {
+      poll(decodeURIComponent(hash.slice(6)), true);
+    } catch (error) {
+      loadError(error);
+    }
+  } else {
+    $('new').hidden = true;
+    $('editor').hidden = $('workspace').hidden = false;
+    $('results').hidden = true;
+    document.title = 'Studio · agent-ee';
+    updateDesign();
+    window.scrollTo(0, 0);
+  }
+}
+
+async function start() {
+  if (loading) return;
+  loading = true;
+  try {
+    config = await api('config');
+    $('builds').disabled = $('tools').disabled = $('new').disabled = false;
+    configure();
+    navigate();
+    window.addEventListener('hashchange', navigate);
+  } catch (error) {
+    loadError(error);
+  } finally {
+    loading = false;
+  }
+}
+
+start();
