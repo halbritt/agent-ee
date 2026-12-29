@@ -50,7 +50,7 @@ class StarterTests(unittest.TestCase):
 
     def test_transient_must_be_a_bounded_measurement_on_declared_nets(self):
         for change in (dict(input_net="absent"), dict(output_net="GND"), dict(output_net="IN"),
-                       dict(step_v=True), dict(stop_ms=0.5), dict(measurements=[]),
+                       dict(step_v=True), dict(step_v=10**400), dict(stop_ms=0.5), dict(measurements=[]),
                        dict(measurements=[dict(name="a", at_ms=1, min=2, max=1)]),
                        dict(measurements=[dict(name="a", at_ms=1, min=1)])):
             value = studio_intent.starter_design({})
@@ -149,6 +149,22 @@ class LocalCaptureTests(unittest.TestCase):
         (self.kicad / "3dmodels" / self.model).unlink()
         with self.assertRaisesRegex(design.DesignError, "install the KiCad 3D models"):
             self.capture()
+
+    def test_no_height_source_is_refused_at_capture(self):
+        fp = self.kicad / "footprints/Owned.pretty/R2.kicad_mod"
+        fp.write_text(fp.read_text().split(" (model ")[0] + ")\n")
+        with self.assertRaisesRegex(design.DesignError, "STEP model"):
+            self.capture()
+
+    def test_project_rewrites_only_model_nodes_and_supports_repeat_placements(self):
+        from agent_ee.symbol_library import children, parse_sexpr
+
+        path = "${KICAD10_3DMODEL_DIR}/Owned.3dshapes/R2.step"
+        local = "${KIPRJMOD}/3dmodels/Owned.3dshapes/R2.step"
+        raw = f'(footprint "Pair" (descr "{path}") (model "{path}") (model "{path}"))'.encode()
+        footprint = parse_sexpr(design_compile._project_models(raw))
+        self.assertEqual(children(footprint, "descr"), [["descr", path]])
+        self.assertEqual(children(footprint, "model"), [["model", local], ["model", local]])
 
     def test_footprint_rule_failure_still_blocks_hand_assembly(self):
         self.findings["R1"] = [hole_finding("R1")]

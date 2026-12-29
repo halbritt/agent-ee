@@ -164,14 +164,15 @@ def spec(design):
 def _project_models(raw):
     """Bind local 3D models to the portable project instead of a system library."""
     from .models3d import stock_reference
+    from .schematic_emit import Quoted, format_sexpr, parse_quoted
 
-    for model in children(parse_sexpr(raw), "model"):
-        _, rel = stock_reference(model[1])
-        original = f'"{model[1]}"'.encode()
-        if original not in raw:
-            raise DesignError([f"parts.footprint: expected quoted model path {model[1]}"])
-        raw = raw.replace(original, f'"${{KIPRJMOD}}/3dmodels/{rel}"'.encode())
-    return raw
+    footprint = parse_quoted(raw)
+    for model in children(footprint, "model"):
+        stock = stock_reference(model[1])
+        if stock is None:
+            raise DesignError([f"parts.footprint: expected a stock model path, found {model[1]}"])
+        model[1] = Quoted(f"${{KIPRJMOD}}/3dmodels/{stock[1]}")
+    return ("\n".join(format_sexpr(footprint)) + "\n").encode()
 
 
 def cad_records(design, captures, root, assemblies):
@@ -1546,7 +1547,7 @@ def qualify_bundle(root, work):
     try:
         _, intent = compile_parts(
             work, "parts.json", "circuit.json", "layout.json",
-            ratings="ratings.json" if (work / "ratings.json").exists() else None,
+            ratings=None if load(work / "parts.json").get("assembly") == "hand" else "ratings.json",
         )
     except ValueError as exc:
         raise DesignError(

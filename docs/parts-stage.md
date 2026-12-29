@@ -11,7 +11,7 @@ agent-ee parts compile --bundle CAPTURED_BUNDLE \
   --out NEW_DIRECTORY
 ```
 
-Inputs are the existing [parts/1 manifest](approved-parts.md), its complete
+For supplier assembly, inputs are the existing [parts/1 manifest](approved-parts.md), its complete
 catalog, selection, datasheet and CAD dependencies, a connectivity-intent/1 or
 /2 circuit, and its schematic-layout/1 record. Paths other than the output
 directory are relative to the captured bundle. An empty circuit footprint
@@ -19,6 +19,14 @@ requests the selected footprint. A nonempty footprint, symbol, supplier property
 or passive nominal value that disagrees with the qualified selection
 refuses production. The circuit's topology, values and pin selectors remain
 engineering inputs; no approval authority is inferred from them.
+
+For [hand assembly](design-compile.md#hand-assembly), the compiler emits a
+`parts/1` manifest with `"assembly": "hand"` and null `catalog` and `selection`.
+Each part is required and identified by its symbol, footprint and exact value.
+The producer still checks the captured CAD and physical instance allocations.
+The native membership check compares all three identity fields and requires
+each part to be populated, on board and in the BOM. This mode excludes supplier
+bindings, assembly deviations and claims about ratings.
 
 For a named resistor or capacitor, the producer rechecks the exact purchased
 row in the captured supplier response and requires one parseable `Resistance`

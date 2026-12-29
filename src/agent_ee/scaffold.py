@@ -359,7 +359,7 @@ def write_envelope_content(inputs, envelope_rel, parts_rel, board_rel, *, intent
             raise ValueError('captured fixed footprint failed native load: ' + ref)
         fp.SetFPID(pcbnew.LIB_ID(*part['footprint'].split(':')))
         fp.SetReference(ref)
-        fp.SetValue(part['mpn'])
+        fp.SetValue(part['value'] if document.get('assembly') == 'hand' else part['mpn'])
         fp.SetPath(pcbnew.KIID_PATH(paths[ref]))
         _stable_uuids(fp, paths[ref])
         for index, zone in enumerate(fp.Zones()):

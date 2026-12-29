@@ -436,13 +436,22 @@ orientation record to pass. A round trip gates it once an executable obligation
 binds one. Software completion does not perform or confirm a supplier preview or
 a physical test.
 
-For a default manufacturing run, before placement/routing the build requires declared ERC, DRC, netlist,
+For a supplier manufacturing run, before placement/routing the build requires declared ERC, DRC, netlist,
 geometry, parts membership, placement, board envelope, manufacturing profile,
 assembly readiness and package checks, and a typed plan also requires a
-`cpl_rotation` check. The profile and membership must name
+`cpl_rotation` and `fab_roundtrip` check. The profile and membership must name
 the same envelope and parts used by generation. Unresolved requirement
 limitations refuse this path. These are minimum coverage gates; the authored
 electrical and mechanical requirements still determine the necessary checks.
+
+For a typed [hand assembly](design-compile.md#hand-assembly) run, the plan and
+parts manifest both declare `"assembly": "hand"`. The build requires the package's
+`hand_assembly` parameter to name that same manifest. Netlist parity, topology
+rules and fabrication roundtrip are mandatory. ERC, DRC, the native netlist,
+geometry, parts membership, placement, envelope and fabrication profile checks
+still apply. The package checks the BOM and native placement angles against the
+saved design. Supplier readiness and supplier angle corrections are inapplicable.
+
 An explicit `--through placement-routing` or `--through artwork` diagnostic can
 proceed with incomplete coverage, recorded in the placement stage's
 `manufacturing-coverage.json`. This permits analysis that needs the actual routed
