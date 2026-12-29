@@ -179,6 +179,7 @@ class Job:
         self.inputs = inputs
         self.author = author
         self.cancel = native_run.Cancellation()
+        self.saved = False
         self.lock = threading.Lock()
         self.attempt = 1
         self.stage = None
@@ -268,7 +269,17 @@ class Job:
                     self.stage['state'] = 'complete'
                 if 'output' in result:
                     self.data['output'] = result['output']
-            write_json(self.root / 'project.json', self.data)
+            try:
+                write_json(self.root / 'project.json', self.data)
+            except (OSError, ValueError, TypeError) as exc:
+                previous = self.data.get('error')
+                problem = f'Could not save project.json in {self.root}. {exc}'
+                self.data.update(state='failed', message='Could not save the project.',
+                                 error=f'{problem}\n{previous}' if previous else problem)
+                self.stage['state'] = 'failed'
+                self.data.pop('output', None)
+            else:
+                self.saved = True
 
 
 class Workspace:
@@ -426,7 +437,8 @@ def headless(args):
         job.thread.join()
         return 130
     result = job.snapshot()
-    print(f'Inspect in Studio with {shlex.join([sys.argv[0], "studio", "--open", str(out)])}', flush=True)
+    if job.saved:
+        print(f'Inspect in Studio with {shlex.join([sys.argv[0], "studio", "--open", str(out)])}', flush=True)
     if result['state'] != 'complete':
         print(result.get('error', result['message']), file=sys.stderr)
         return 1

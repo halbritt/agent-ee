@@ -1,6 +1,7 @@
 """Ordinary Studio use and failures, without launching native tools or signing in."""
 from contextlib import ExitStack
 from http.client import HTTPConnection
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -184,6 +185,27 @@ class StudioCase(unittest.TestCase):
         self.assertNotEqual(self.request(url, absolute=True)[0], 200)
         for name in ('project.json', 'build.log', '../project.json', '%2e%2e%2fproject.json'):
             self.assertEqual(self.request(url.replace('fab.zip', name), absolute=True)[0], 404)
+
+    def test_final_save_failure_withholds_browser_downloads_and_cli_success(self):
+        def save(path, data):
+            if data['state'] == 'complete':
+                raise OSError('No space left on device')
+            write_json(path, data)
+
+        with patch.object(studio, 'write_json', save):
+            job = self.start_job()
+            self.assertEqual(job['state'], 'failed')
+            self.assertEqual(job['stages'][-1]['state'], 'failed')
+            self.assertIn('No space left', job['error'])
+            self.assertNotIn('output', job)
+            self.assertEqual(studio.Workspace(self.root, None).get(job['id'])['state'], 'failed')
+            with patch.object(studio_job, 'run_worker', self.fake), \
+                    patch('sys.stdout', new_callable=StringIO) as out, \
+                    patch('sys.stderr', new_callable=StringIO) as err:
+                self.assertEqual(cli.main(['starter', '--out', str(self.root / 'board')]), 1)
+                self.assertNotIn('--open', out.getvalue())
+                self.assertIn('Could not save project.json', err.getvalue())
+                self.assertIn('No space left', err.getvalue())
 
     def test_open_a_moved_cli_run_read_only_and_recheck_its_downloads(self):
         outside = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'Moved CLI build'
