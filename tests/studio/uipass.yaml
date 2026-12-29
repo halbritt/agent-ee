@@ -56,6 +56,21 @@ surfaces:
           - {type: click, selector: '#builds'}
           - {type: click, selector: '.history [data-state="complete"]'}
         ready: '#scene img'
+      stages:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '#progress summary'}
+        ready: '#progress summary'
+      notes:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="files"]'}
+          - {type: click, selector: '#review-links [aria-controls="summary"]'}
+        ready: '#summary .build-notes:focus'
       model:
         route: /fixture/
         actions:
@@ -109,7 +124,7 @@ surfaces:
         actions:
           - {type: click, selector: '#builds'}
           - {type: click, selector: '.history [data-state="complete"]'}
-          - {type: click, selector: '[data-tab="checks"]'}
+          - {type: click, selector: '#review-links [aria-controls="checks"]'}
           - {type: click, selector: '.native > summary'}
           - {type: fill, selector: '.findings input', value: 'R1'}
         ready: '.findings li'

@@ -24,7 +24,17 @@ export function prepare(board) {
     net.features = [];
     for (const pad of net.pads) {
       const label = pad.ref + '.' + pad.number;
-      const feature = { kind: 'Pad', label, item: pad, at: pad.at, net, layers: pad.layers };
+      // Layer-specific copper can differ on opposite sides of a plated hole.
+      // Older saved boards have pad centers only.
+      const faces = [];
+      for (const layer of pad.layers) {
+        const rings = pad.outlines?.[layer];
+        if (!rings?.length) continue;
+        let top = pad.at[1];
+        for (const ring of rings) for (const [, y] of ring) top = Math.min(top, y);
+        faces.push({ layer, rings, top });
+      }
+      const feature = { kind: 'Pad', label, item: pad, at: pad.at, net, layers: pad.layers, faces };
       markers.push(feature);
       net.features.push(feature);
     }
@@ -40,7 +50,7 @@ export function prepare(board) {
       net.features.push(feature);
     });
   }
-  // Draw the top layer last. Plates are markers on both sides.
+  // Draw the top traces last, followed by pads and vias.
   const features = [...layers].reverse().flatMap((layer) => traces.get(layer)).concat(markers);
   return { colors, features, w, h, center: [x + w / 2, y + h / 2] };
 }
@@ -51,16 +61,37 @@ function distance([px, py], [x, y], [u, v]) {
   return Math.hypot(px - x - t * dx, py - y - t * dy);
 }
 
-export function closest(features, point, tolerance, ratio) {
-  let nearest, marker, best = tolerance, bestMarker = Infinity;
+// Use the same even-odd rule for pointer selection as for canvas fill, so a
+// custom-pad cutout remains transparent even if the pad spans several layers.
+function contains(rings, [x, y]) {
+  let inside = false;
+  for (const ring of rings) {
+    let [u, v] = ring.at(-1);
+    for (const [a, b] of ring) {
+      if ((b > y) !== (v > y) && x < a + (u - a) * (y - b) / (v - b)) inside = !inside;
+      u = a;
+      v = b;
+    }
+  }
+  return inside;
+}
+
+export function closest(features, point, tolerance, ratio, shown) {
+  let nearest, marker, hit, best = tolerance, bestMarker = Infinity, bestHit = Infinity;
   for (const feature of features) {
+    if (shown && !feature.layers.some((layer) => shown.has(layer))) continue;
     const { item, kind } = feature;
     if (kind !== 'Track') {
       const d = Math.hypot(point[0] - item.at[0], point[1] - item.at[1]);
-      // A pad center usually lies on a trace. Prefer visible markers within
-      // the pointer target, then the nearest trace beyond it.
+      // A routed segment may terminate anywhere on the pad. The visible pad
+      // takes priority over the trace underneath, even far from the center.
+      const faces = feature.faces?.filter((f) => !shown || shown.has(f.layer));
       const r = kind === 'Via' ? item.diameter_mm / 2 : limit(.34 * ratio, 3.6, 9) / ratio;
-      if (d <= Math.max(r, tolerance * .8) && d < bestMarker) {
+      const direct = faces?.length ? faces.some((f) => contains(f.rings, point)) : d <= r;
+      if (direct && d <= bestHit) {
+        bestHit = d;
+        hit = feature;
+      } else if (!faces?.length && d <= tolerance * .8 && d < bestMarker) {
         bestMarker = d;
         marker = feature;
       }
@@ -74,14 +105,15 @@ export function closest(features, point, tolerance, ratio) {
       }
     }
   }
-  return marker || nearest;
+  return hit || marker || nearest;
 }
 
-// Markers use a fixed minimum size for legibility. Only the saved tracks and
-// via rings have copper dimensions. Pads show their centers, never their shape.
+// Cache each native contour in millimeters. Zooming and panning change only
+// the transform, so curves or slots don't need to be rebuilt for every frame.
 export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
   const ctx = canvas.getContext('2d');
   const { w, h, colors, center } = geometry;
+  const paths = new WeakMap();
   let width, height, ratio, cx, cy, scale = 1;
   const point = ([x, y]) => [width / 2 + (x - cx) * ratio, height / 2 + (y - cy) * ratio];
   const inverse = ([x, y]) => [cx + (x - width / 2) / ratio, cy + (y - height / 2) / ratio];
@@ -89,6 +121,25 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
   function line(points) {
     ctx.moveTo(...point(points[0]));
     for (let i = 1; i < points.length; i++) ctx.lineTo(...point(points[i]));
+  }
+
+  function fillContours(rings) {
+    let path = paths.get(rings);
+    if (!path) {
+      path = new Path2D();
+      for (const ring of rings) {
+        path.moveTo(...ring[0]);
+        for (let i = 1; i < ring.length; i++) path.lineTo(...ring[i]);
+        path.closePath();
+      }
+      paths.set(rings, path);
+    }
+    ctx.save();
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(ratio, ratio);
+    ctx.translate(-cx, -cy);
+    ctx.fill(path, 'evenodd');
+    ctx.restore();
   }
 
   function paint() {
@@ -117,8 +168,10 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
     ctx.stroke();
 
     const labels = [];
-    const { selected, active, target, visible } = state;
-    function draw({ item, kind, at, label, net }) {
+    const { selected, active, target, visible, shown } = state;
+    const focusAt = target || (active && visible.includes(active) && active.at);
+    const focus = focusAt && point(focusAt);
+    function draw({ item, kind, at, label, net, faces }) {
       if (kind === 'Track') {
         ctx.beginPath();
         line(item.points);
@@ -129,22 +182,34 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
       }
       const [x, y] = point(at);
       const via = kind === 'Via';
-      const r = via ? Math.max(2.5, item.diameter_mm * ratio / 2) : limit(.34 * ratio, 3.6, 9);
-      if (x < -r || x > width + r || y < -r || y > height + r) return;
+      const copper = faces?.filter((f) => shown.has(f.layer));
+      let r = via ? Math.max(2.5, item.diameter_mm * ratio / 2) : limit(.34 * ratio, 3.6, 9);
       ctx.fillStyle = via ? '#74e4ca' : '#ffda8a';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.strokeStyle = '#081a21';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      if (item.drill_mm) {
-        ctx.fillStyle = '#07171e';
+      if (copper?.length) {
+        for (const face of copper) {
+          fillContours(face.rings);
+          r = Math.max(r, (at[1] - face.top) * ratio);
+        }
+      } else {
+        if (x < -r || x > width + r || y < -r || y > height + r) return;
         ctx.beginPath();
-        ctx.arc(x, y, via ? Math.max(1, item.drill_mm * ratio / 2) : r * .46, 0, 2 * Math.PI);
+        ctx.arc(x, y, r, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.strokeStyle = '#081a21';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#07171e';
+      if (item.holes?.length) fillContours(item.holes);
+      else if (item.drill_mm) {
+        ctx.beginPath();
+        const drill = via || copper?.length ? item.drill_mm * ratio / 2 : r * .46;
+        ctx.arc(x, y, Math.max(1, drill), 0, 2 * Math.PI);
         ctx.fill();
       }
-      if (!via && (selected ? selected === net : visible.length < 65 || scale > 3)) {
+      if (!via && x >= 0 && x <= width && y >= 0 && y <= height &&
+          (selected ? selected === net : visible.length < 65 || scale >= 3)) {
+        if (focus && Math.hypot(x - focus[0], y - focus[1]) < 24) r = Math.max(r, 22);
         labels.push({ x, y, r, label });
       }
     }
@@ -171,19 +236,19 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
       ctx.fillText(label, left + 4, top + 13);
       if (occupied.length >= 80) break;
     }
-    const focus = target || (active && visible.includes(active) && active.at);
     if (focus) {
-      const [x, y] = point(focus);
-      ctx.strokeStyle = target ? '#ffbd62' : '#fff';
-      ctx.lineWidth = 1.8;
+      const [x, y] = focus;
       ctx.beginPath();
       ctx.arc(x, y, 14, 0, 2 * Math.PI);
-      ctx.stroke();
-      ctx.beginPath();
       for (const [dx, dy] of [[1,0], [-1,0], [0,1], [0,-1]]) {
         ctx.moveTo(x + dx * 9, y + dy * 9);
         ctx.lineTo(x + dx * 21, y + dy * 21);
       }
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = '#061921';
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = target ? '#ffbd62' : '#fff';
       ctx.stroke();
     }
     const mm = 10 ** Math.floor(Math.log10(86 / ratio));
@@ -252,11 +317,11 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
     if (dragged || pointers.size !== 1) return;
     const point = inverse(position(event));
     const radius = event.pointerType === 'touch' ? 15 : 8;
-    onSelect(closest(state.visible, point, radius / ratio, ratio));
+    onSelect(closest(state.visible, point, radius / ratio, ratio, state.shown));
   };
   const observer = new ResizeObserver(paint);
   observer.observe(canvas);
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   frame();
-  return { fit: () => frame(), center: (at) => frame(at, 4), move, zoom, paint };
+  return { fit: () => frame(), center: (at) => frame(at, 3), move, zoom, paint };
 }

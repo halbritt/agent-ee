@@ -29,7 +29,11 @@ export async function display(scene, url, signal, target) {
   const { nets, layers } = board;
   const shown = new Set(layers);
   const search = $('net-search'), names = $('net-names'), features = $('net-features');
-  const state = { visible: geometry.features };
+  const state = { visible: geometry.features, shown };
+  const pads = geometry.features.filter((feature) => feature.kind === 'Pad');
+  const anyShapes = pads.some((pad) => pad.faces.length);
+  const anyMarkers = pads.some((pad) => pad.faces.length < pad.layers.length);
+  const padView = anyShapes ? (anyMarkers ? 'Pads or center markers' : 'Pads') : 'Pad centers';
   const matches = new Map();
   const canvas = element('canvas', 'Use the net and feature menus to inspect the saved board.');
   canvas.setAttribute('role', 'img');
@@ -68,10 +72,15 @@ export async function display(scene, url, signal, target) {
     if (target) {
       note.append(element('strong', 'Reported DRC position'));
       hint(xy(target));
+      if (state.reason) hint(state.reason);
+      if (state.itemLabel) hint(state.itemLabel);
     } else if (active) {
       note.append(element('strong', active.label + ' · ' + selected.title));
       for (const detail of featureDetail(active)) hint(detail);
       if (!visible(active)) hint('Hidden on the visible layers.');
+      else if (active.kind === 'Pad' && !active.faces.some((f) => shown.has(f.layer))) {
+        hint('Center marker only. Pad outline unavailable.');
+      }
     } else if (selected) {
       note.append(element('strong', selected.title));
       if (!selected.features.some(visible)) hint('No markers or tracks on the visible layers.');
@@ -81,7 +90,7 @@ export async function display(scene, url, signal, target) {
     } else if (!nets.length) {
       hint('No nets in this board.');
     } else {
-      hint('Select a pad center, trace or via to inspect its net. Scroll to zoom and drag to pan.');
+      hint('Select a pad, trace or via to inspect its net. Pinch or scroll to zoom. Drag to pan.');
     }
     if (!shown.size) hint('Turn on a layer to show copper.');
     if (shown.size < layers.length) hint('Totals include hidden layers.');
@@ -127,10 +136,12 @@ export async function display(scene, url, signal, target) {
     select(key ? first : null, firstPad || null);
   }
 
-  function locate({ ref, at } = {}) {
+  function locate({ ref, at, reason, itemLabel } = {}) {
     for (const layer of layers) shown.add(layer);
     filter(ref || '', ref);
     if (at) {
+      state.reason = reason;
+      state.itemLabel = itemLabel;
       select(null, null, at);
       map.center(at);
     } else if (state.active) map.center(state.active.at);
@@ -176,5 +187,6 @@ export async function display(scene, url, signal, target) {
     features.replaceChildren();
   }, { once: true });
   locate(target);
-  return { ...map, locate };
+  const guide = 'Top view · ' + padView + ', traces and vias · Pours hidden';
+  return { ...map, locate, guide };
 }

@@ -56,14 +56,21 @@ function overview(job, output, files, checks) {
   const section = $('summary');
   section.replaceChildren();
   const unresolved = output.intent?.requirements?.filter((r) => r.unresolved?.length).length || 0;
-  if (unresolved) {
-    const link = element('button', unresolved + (unresolved === 1 ? ' unresolved requirement' : ' unresolved requirements'), 'attention');
+  // Keep actionable results next to the build status even on short screens.
+  const shortcuts = $('review-links');
+  shortcuts.replaceChildren();
+  function jump(label, destination, focus) {
+    const link = element('button', label, 'attention');
+    link.setAttribute('aria-controls', destination);
     link.onclick = () => {
-      select('inputs');
-      tab('inputs').focus();
+      select(destination);
+      const target = focus?.() || tab(destination);
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start' });
     };
-    section.append(link);
+    shortcuts.append(link);
   }
+  if (unresolved) jump(unresolved + (unresolved === 1 ? ' unresolved requirement' : ' unresolved requirements'), 'inputs');
   const zips = files.filter((f) => f.file.toLowerCase().endsWith('.zip'));
   if (zips.length) {
     const actions = element('div', '', 'archives');
@@ -72,22 +79,24 @@ function overview(job, output, files, checks) {
   }
   if (metrics.length) section.append(metricList(metrics));
   const open = checks.filter((check) => check.state !== 'pass').length;
-  if (open || pending.length) {
-    const messages = [];
-    if (open) messages.push(open + (open === 1 ? ' check needs review' : ' checks need review'));
-    if (pending.length) messages.push(pending.length + (pending.length === 1 ? ' physical check pending' : ' physical checks pending'));
-    const link = element('button', messages.join(' · '), 'attention');
-    link.onclick = () => {
-      select('checks');
-      tab('checks').focus();
-    };
-    section.append(link);
+  if (open) jump(open + (open === 1 ? ' check needs review' : ' checks need review'), 'checks');
+  if (pending.length) {
+    jump(pending.length + (pending.length === 1 ? ' physical check pending' : ' physical checks pending'),
+      'checks', () => $('checks').querySelector('.physical'));
   }
   if (models) {
     const note = models.present + ' of ' + models.total + ' footprints have model files available.';
     section.append(element('p', note, models.present < models.total ? 'warning' : ''));
   }
-  for (const warning of warnings) section.append(element('p', warning, 'warning'));
+  if (warnings.length) {
+    const notes = element('section', '', 'build-notes');
+    notes.tabIndex = -1;
+    notes.append(element('h2', 'Build notes'));
+    for (const warning of warnings) notes.append(element('p', warning, 'warning'));
+    section.append(notes);
+    jump(warnings.length + (warnings.length === 1 ? ' build note' : ' build notes'), 'summary', () => notes);
+  }
+  shortcuts.hidden = !shortcuts.childElementCount;
   if (job.state === 'complete') {
     const assembly = output.assembly === 'hand' ? 'Designed for hand assembly. ' : '';
     section.append(element('p', assembly + 'Review checks, parts, fit and manufacturer requirements before ordering.'));
@@ -115,7 +124,7 @@ function nativeFindings(kind, raw, coordinates) {
         detail += ' · X ' + mm(pos.x) + ' mm, Y ' + mm(pos.y) + ' mm';
       }
       const at = !erc && located && Number.isFinite(pos?.x) && Number.isFinite(pos?.y) ? [pos.x, pos.y] : null;
-      return { detail, at };
+      return { detail, at, itemLabel: item.description };
     });
     const text = [group, row.severity, row.type, row.description, ...items.map((item) => item.detail)].join(' ').toLowerCase();
     return { group, row, items, text };
@@ -146,11 +155,11 @@ function nativeFindings(kind, raw, coordinates) {
         severity.dataset.state = row.severity === 'error' ? 'fail' : 'warning';
         line.append(element('strong', row.description || row.type), severity,
           element('small', group + (row.type ? ' · ' + row.type : '')));
-        for (const { detail, at } of items) {
+        for (const { detail, at, itemLabel } of items) {
           const description = element('p', detail);
           if (at && hasNets()) {
             const locate = element('button', 'Locate on board', 'net-link');
-            locate.onclick = () => inspectNet({ at });
+            locate.onclick = () => inspectNet({ at, reason: row.description || row.type, itemLabel });
             description.append(' ', locate);
           }
           line.append(description);
@@ -221,6 +230,7 @@ function checkList(checks, files, coordinates, pending = []) {
   if (report) $('checks').append(linkTo(report));
   if (pending.length) {
     const section = element('section', '', 'physical');
+    section.tabIndex = -1;
     section.append(element('h2', 'Physical checks to plan'));
     for (const test of pending) {
       const row = element('div', '', 'check');
@@ -320,9 +330,14 @@ function simulation(response) {
   const digits = (value) => Number(value.toPrecision(4));
   const marks = [0, .25, .5, .75, 1].map((f) => {
     const time = f * end, v = lower + f * (upper - lower);
-    return `<path class="axis" d="M${x(time)} 24V186M78 ${y(v)}H608"/>
-      <text x="${x(time)}" y="213">${digits(time)} ms</text>
-      <text x="35" y="${y(v)+5}">${digits(v)} V</text>`;
+    const minor = f === .25 || f === .75;
+    const voltage = digits(v) + ' V';
+    const fitLabel = voltage.length > 5 ? 'textLength="64" lengthAdjust="spacingAndGlyphs"' : '';
+    return `<g class="${minor ? 'minor-mark' : 'major-mark'}">
+      <path class="axis" d="M${x(time)} 24V186M78 ${y(v)}H608"/>
+      <text x="${x(time)}" y="215" class="${f === 1 ? 'end-time' : 'time'}">${digits(time)} ms</text>
+      <text x="68" y="${y(v)+5}" class="voltage" ${fitLabel}>${voltage}</text>
+    </g>`;
   });
   const points = samples.map(([t, v]) => x(t).toFixed(2) + ',' + y(v).toFixed(2)).join(' ');
   const probes = measurements.map((m) =>

@@ -102,6 +102,7 @@ function applyHealth() {
   one('#tools .dot').dataset.ok = config.checking ? 'checking' : config.ready;
   $('tools').setAttribute('aria-label', config.checking ? 'Checking toolchain'
     : config.ready ? 'Toolchain ready' : 'Toolchain needs attention');
+  $('tools').title = $('tools').getAttribute('aria-label');
   const badge = one('#builds .count');
   badge.textContent = config.jobs.length;
   badge.hidden = !config.jobs.length;
@@ -370,7 +371,14 @@ function remember(job) {
   applyHealth();
 }
 
+const compact = matchMedia('(max-width: 760px)');
+function setProgressOpen() {
+  if (current) $('progress').open = current.state !== 'complete' || !compact.matches;
+}
+compact.addEventListener('change', setProgressOpen);
+
 function showJob(job, fresh) {
+  const changed = current?.state !== job.state;
   current = job;
   $('loading').hidden = $('editor').hidden = true;
   $('workspace').hidden = $('job').hidden = $('new').hidden = false;
@@ -388,7 +396,11 @@ function showJob(job, fresh) {
   $('cancel').disabled = job.state === 'cancelling';
   $('cancel').textContent = job.state === 'cancelling' ? 'Cancelling…' : 'Cancel build';
   $('edit').hidden = active(job);
-  one('.timeline').hidden = !job.stages.length;
+  $('progress').hidden = !job.stages.length;
+  // Leave the disclosure alone while polling so a reader can keep it open.
+  if (fresh || changed) setProgressOpen();
+  const completed = job.stages.filter((s) => s.state === 'complete').length;
+  $('stage-count').textContent = completed + ' of ' + job.stages.length + ' complete';
   // Update each stage in place so polling preserves keyboard focus.
   if (fresh) $('stages').replaceChildren();
   job.stages.forEach((stage, index) => {
