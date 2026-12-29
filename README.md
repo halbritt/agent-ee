@@ -6,7 +6,7 @@
 
 ## Try it
 
-Use Linux x86-64 with KiCad 10, its Python bindings and stock libraries, Python 3.12+, NumPy, SciPy, ngspice, Bubblewrap and Poppler. The [setup guide](docs/studio.md#start-studio) lists the packages. If your Debian or Ubuntu repositories provide KiCad 10, download the amd64 package and `SHA256SUMS` into the same folder.
+Use Linux x86-64 with glibc 2.39+, Python 3.12+, KiCad 10, its Python bindings and stock libraries, NumPy, SciPy, Pillow, ngspice, Bubblewrap and Poppler. The [setup guide](docs/studio.md#start-studio) lists the packages. If your Debian or Ubuntu repositories provide KiCad 10, download the amd64 package and `SHA256SUMS` into the same folder.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -22,7 +22,7 @@ cd agent-ee-0.2.0rc1-linux-x86_64
 ./studio
 ```
 
-Select **Build board**. The starter takes a signal through a resistor to a capacitor and an output header. Change the values and watch how the cutoff moves, then compare the calculated response with the ngspice result. The result view includes the saved schematic, copper, KiCad renders, a rotatable 3D model and the actual check findings.
+Select **Build board**. The starter takes a signal through a resistor to a capacitor and an output header. Change the values or enter a target cutoff, then compare the calculated response with the ngspice result. The result view includes the saved schematic, copper, KiCad renders, a rotatable 3D model and the actual check findings.
 
 Studio serves the workspace on loopback. The starter and the hand-assembly JSON editor work without network access or a model. To send a brief to a signed-in Codex subscription, start with `./studio --allow-prose`. Review the proposed design choices, requirement links and unsupported items before relying on the result.
 

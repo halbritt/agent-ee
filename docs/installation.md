@@ -16,13 +16,12 @@ NumPy 2.3.5, SciPy 1.16.3 and Poppler 26.01.0. The Linux archive targets
 engine versions. Check **Toolchain** in the browser to diagnose local
 dependencies. It tests both sandbox startup and the available imports.
 
-The current native imageThe current native image uses Linux, Python 3.12, KiCad 10.0.7, corrected ngspice 47
+The container image uses Linux, Python 3.12, KiCad 10.0.7, corrected ngspice 47
 and Bubblewrap 0.9.0. The simulator correction and exact build are documented in
 [Container image](container.md). Earlier local review demonstrations used Claude
-Code 2.1.302; subscription harnesses are not installed in the native image. These
-are observed versions, not a compatibility matrix. Windows, macOS, other KiCad major versions and other
-Claude Code versions have not been demonstrated. In particular, the native
-checks configure KiCad's `10.0` settings directory and `KICAD10_*` paths.
+Code 2.1.302. Install subscription tools separately for the reviews that need
+them. Testing covered Linux and KiCad 10. The native checks configure KiCad's
+`10.0` settings directory and `KICAD10_*` paths.
 
 The Python package declares version 0.2.0rc1 and Python `>=3.12` in
 [pyproject.toml](../pyproject.toml). Orchestration uses the standard library.
@@ -40,6 +39,7 @@ A virtual environment that hides system bindings is insufficient.
 | `pcbnew` / `_pcbnew` | Saved-board geometry and runtime identity |
 | `kicad-route-engine` | Native routing engine and bridge supplied in the Linux bundle |
 | `numpy`, `scipy` | Placement and numerical optimization in the system interpreter |
+| `Pillow` | Automatic camera framing for Studio previews |
 | `pdftoppm`, `pdftotext` | Previews and supplier document extraction via Poppler |
 | `ngspice` | Passive transient check; also included in runtime fingerprints |
 | `bwrap` | Filesystem/process/network isolation for invoked checks and reviewers |
@@ -88,7 +88,7 @@ cd agent-ee
 Use `./bin/agent-ee` directly to keep all changes local to the checkout. Run
 `./scripts/install.sh` only if you also want CLI and agent skill links.
 
-The installer creates these symlinksThe installer creates these symlinks to the current checkout:
+The link installer creates the following symlinks to your checkout.
 
 | Destination | Target |
 | --- | --- |
@@ -118,9 +118,8 @@ uv environment remains installed. See [captured runtime](recovery-runtime.md).
 The skill links follow the checkout, but the skill text currently points users
 to `~/git/agent-ee` for source examples. If installing elsewhere, use the actual
 checkout path and the CLI reference rather than assuming that convenience path.
-The package's console entry point also exists in `pyproject.toml`; the documented
-installation method is the source launcher, which avoids a required package
-installation or extra interpreter environment.
+The source launcher works without a separate Python environment. The Python
+console entry point alone lacks the native executables and runtime files.
 
 ## Rust placement engine
 
