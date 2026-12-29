@@ -74,7 +74,7 @@ class StudioCase(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", header['Content-Security-Policy'])
         self.assertNotIn('unsafe-inline', header['Content-Security-Policy'])
         self.assertEqual(header['Referrer-Policy'], 'no-referrer')
-        for path in ('/style.css', '/app.js', '/vendor/three.module.js'):
+        for path in ('/style.css', '/app.js', '/vendor/three.module.js', '/agent-ee.svg'):
             self.assertEqual(self.request(path, absolute=True)[0], 200)
         status, data, _ = self.request('api/config')
         self.assertEqual(status, 200)
@@ -156,6 +156,27 @@ class StudioCase(unittest.TestCase):
         self.assertNotEqual(self.request(url, absolute=True)[0], 200)
         for name in ('project.json', 'build.log', '../project.json', '%2e%2e%2fproject.json'):
             self.assertEqual(self.request(url.replace('fab.zip', name), absolute=True)[0], 404)
+
+    def test_open_a_moved_cli_run_read_only_and_recheck_its_downloads(self):
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'Moved CLI build'
+        files = outside / 'downloads'
+        files.mkdir(parents=True)
+        project = files / 'kicad-project.zip'
+        project.write_bytes(b'zip')
+        original = dict(REQUEST, id='Old name', created='2026-01-01T00:00:00Z', state='complete',
+                        output=dict(files=[dict(file=project.name, bytes=3, group='project', sha256=digest(project))]))
+        write_json(outside / 'project.json', original)
+        key = self.workspace.attach(outside)
+        self.assertIn(key, [job['id'] for job in self.workspace.recent()])
+        record = self.request('api/jobs/' + key)[1]
+        url = record['output']['files'][0]['url']
+        self.assertEqual(self.request(url, absolute=True)[:2], (200, b'zip'))
+        self.assertFalse((self.root / key).exists())
+        self.assertEqual(json.loads((outside / 'project.json').read_bytes()), original)
+        project.write_bytes(b'new')
+        self.assertEqual(self.request(url, absolute=True)[0], 409)
+        with self.assertRaises(ValueError):
+            self.workspace.attach(files)
 
     def test_cancellation_one_job_and_workspace_at_a_time(self):
         def slow(root, inputs, author, cancel, event, tick):
@@ -279,3 +300,18 @@ class StudioCase(unittest.TestCase):
             self.assertEqual(cli.main(['studio', '--port', '65536']), 2)
             self.assertEqual(cli.main(['starter', '--out', str(self.root / 'new'), '--width-mm', '-1']), 2)
         self.assertFalse((self.root / 'new').exists())
+
+
+class ToolchainTests(unittest.TestCase):
+    def test_toolchain_checks_the_actual_native_environment(self):
+        host = {name: dict(path='/usr/bin/' + name, sha256='abc', version_output='10.0.9', exit_code=0)
+                for name in ('kicad-cli', 'pcbnew', 'python3', 'ngspice', 'bwrap', 'kicad-route', 'agent-ee-placement')}
+        sandbox = dict(ngspice='/usr/bin/ngspice', pcbnew='10.0.9', numpy='2.2', scipy_error='missing solver')
+        with patch.object(cli, 'tool_report', return_value=dict(prerequisites=host)), \
+                patch.object(studio, '_sandbox_tools', return_value=sandbox):
+            rows, missing = studio.toolchain()
+        self.assertIn('kicad-cli', missing)
+        self.assertIn('scipy', missing)
+        self.assertNotIn('numpy', missing)
+        self.assertNotIn('ngspice', missing)
+        self.assertIn('missing solver', next(row['detail'] for row in rows if row['name'] == 'scipy'))

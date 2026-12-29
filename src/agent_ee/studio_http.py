@@ -18,7 +18,7 @@ ASSETS = Path(__file__).with_name('studio_assets')
 VENDOR = Path(__file__).with_name('viewer_assets') / 'vendor'
 MIME = {
     '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-    '.png': 'image/png', '.glb': 'model/gltf-binary', '.pdf': 'application/pdf',
+    '.svg': 'image/svg+xml', '.png': 'image/png', '.glb': 'model/gltf-binary', '.pdf': 'application/pdf',
     '.json': 'application/json', '.csv': 'text/csv; charset=utf-8',
     '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip',
 }
@@ -89,11 +89,11 @@ class Handler(BaseHTTPRequestHandler):
         item = next((f for f in job.get('output', {}).get('files', []) if f['file'] == name), None)
         if not item or (item['group'] == 'fabrication' and job['state'] != 'complete'):
             raise FileNotFoundError
-        root = self.server.workspace.root
+        folder = self.server.workspace.project_dir(job['id'])
         # Open each component relative to the previous one, never through a link.
-        fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+        fd = os.open(folder.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            for component in (job['id'], 'downloads'):
+            for component in (folder.name, 'downloads'):
                 child = os.open(component, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
                 fd = child
@@ -182,6 +182,6 @@ def serve(workspace, port=0):
         prefix + asset.name: asset
         for folder, prefix in ((ASSETS, '/'), (VENDOR, '/vendor/'))
         for asset in folder.iterdir()
-        if asset.suffix in ('.js', '.css', '.png') and asset.is_file() and not asset.is_symlink()
+        if asset.suffix in ('.js', '.css', '.png', '.svg') and asset.is_file() and not asset.is_symlink()
     }
     return server

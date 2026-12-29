@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <title>agent-ee Studio</title>
+  <rect x="1" y="1" width="34" height="34" rx="9" fill="#00725e"/>
+  <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 12h6l5 6h7M29 9h-6l-4 4M7 23h5l5-5m-1 9h6l3-4"/>
+    <circle cx="27" cy="18" r="2"/><circle cx="9" cy="12" r="2" fill="#00725e"/>
+  </g>
+</svg>

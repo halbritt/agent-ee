@@ -4,7 +4,10 @@ import argparse
 import gzip
 import io
 import json
+import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -20,7 +23,7 @@ ROOT = build_native.ROOT
 PLANNER = Path('build/placement-engine/agent-ee-placement')
 ROUTER = Path('crates/kicad-route/rust-engine/target/release/kicad-route-engine')
 SOURCES = (
-    'studio', 'bin/agent-ee', 'src/agent_ee', 'crates/placement-engine',
+    'studio', 'bin/agent-ee', 'deployment/agent-ee.desktop', 'src/agent_ee', 'crates/placement-engine',
     'crates/kicad-route', 'scripts/build_placement_engine.py', 'pyproject.toml',
     'LICENSE', 'docs/studio.md', 'docs/file-origins.json', 'docs/third-party-origins.md',
     'docs/design-compile.md', 'fixtures/design-examples',
@@ -88,7 +91,60 @@ def write_archive(target, prefix, epoch, files, extra):
                 add(name, data, 0o644)
 
 
-def package(out, cache):
+def debian_tree(staging, archive, prefix):
+    """Use exactly the same distribution as the tarball. Install only under /usr."""
+    usr = staging / 'usr'
+    app = usr / 'lib/agent-ee'
+    icon = usr / 'share/icons/hicolor/scalable/apps'
+    docs = usr / 'share/doc/agent-ee'
+    for folder in (usr / 'lib', usr / 'bin', usr / 'share/applications', icon, docs, staging / 'DEBIAN'):
+        folder.mkdir(parents=True)
+    with tarfile.open(archive) as files:
+        files.extractall(usr / 'lib', filter='data')
+    (usr / 'lib' / prefix).rename(app)
+    (usr / 'bin/agent-ee').symlink_to('../lib/agent-ee/bin/agent-ee')
+    shutil.copyfile(app / 'deployment/agent-ee.desktop', usr / 'share/applications/agent-ee.desktop')
+    shutil.copyfile(app / 'src/agent_ee/studio_assets/agent-ee.svg', icon / 'agent-ee.svg')
+    placer = (app / 'crates/placement-engine/src/job.rs').read_text()
+    start = placer.index('//! Copyright')
+    krt = placer[start:placer.index('//! SOFTWARE.', start) + len('//! SOFTWARE.')].replace('//!', '').strip()
+    terms = [(app / path).read_text() for path in ('LICENSE', 'crates/kicad-route/LICENSE',
+             'src/agent_ee/viewer_assets/vendor/LICENSE', 'RUST-NOTICES.txt')]
+    (docs / 'copyright').write_text('\n\n'.join(terms + [krt]) + '\n')
+    return app
+
+
+def make_deb(tmp, archive, prefix, epoch):
+    stage = tmp / 'stage'
+    app = debian_tree(stage, archive, prefix)
+    version = re.sub(r'(a|b|rc)(\d+)$', r'~\1\2', __version__)
+    (tmp / 'debian').mkdir()
+    (tmp / 'debian/control').write_text('Source: agent-ee\n\nPackage: agent-ee\nArchitecture: amd64\n')
+    deps = subprocess.check_output(['dpkg-shlibdeps', '-O', str(app / PLANNER), str(app / ROUTER)],
+                                   cwd=tmp, text=True)
+    native = next((s.removeprefix('shlibs:Depends=') for s in deps.splitlines() if s.startswith('shlibs:Depends=')), '')
+    if not native:
+        raise ValueError('Could not identify shared libraries for the native engines')
+    size = sum((file.stat().st_size + 1023) // 1024 if file.is_file() else 1 for file in stage.rglob('*'))
+    dependencies = ', '.join([native, 'python3 (>= 3.12)', 'kicad (>= 10)', 'kicad (<< 11)',
+                              'kicad-symbols (>= 10)', 'kicad-footprints (>= 10)', 'kicad-packages3d (>= 10)',
+                              'ngspice', 'bubblewrap', 'poppler-utils', 'python3-numpy', 'python3-scipy'])
+    (stage / 'DEBIAN/control').write_text(
+        f'Package: agent-ee\nVersion: {version}\nArchitecture: amd64\nSection: electronics\nPriority: optional\n'
+        f'Maintainer: agent-ee maintainers <halbritt@users.noreply.github.com>\nInstalled-Size: {size}\n'
+        f'Depends: {dependencies}\nHomepage: https://github.com/halbritt/agent-ee\n'
+        'Description: Local board design studio for KiCad\n'
+        ' Create schematics, place and route boards, inspect the results and export fabrication files.\n')
+    for path in (stage, *stage.rglob('*')):
+        if not path.is_symlink():
+            path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
+    deb = tmp / f'agent-ee-{__version__}-amd64.deb'
+    subprocess.run(['dpkg-deb', '--build', '--threads-max=1', '--root-owner-group', '-Zgzip', str(stage), str(deb)],
+                   env={**os.environ, 'SOURCE_DATE_EPOCH': str(epoch)}, check=True)
+    return deb
+
+
+def package(out, cache, *, deb=False):
     if git('status', '--porcelain'):
         raise ValueError('Commit the release files before packaging.')
     head = git('rev-parse', 'HEAD')
@@ -112,10 +168,14 @@ def package(out, cache):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         artifact = Path(tmp) / f'{prefix}.tar.gz'
         write_archive(artifact, prefix, epoch, release_files(), extra)
+        artifacts = [artifact]
+        if deb:
+            artifacts.append(make_deb(Path(tmp), artifact, prefix, epoch))
         if git('status', '--porcelain') or git('rev-parse', 'HEAD') != head:
             raise ValueError('Checkout changed during packaging.')
-        checksum = f'{placement.sha(artifact)}  {artifact.name}\n'
-        artifact.replace(out / artifact.name)
+        checksum = ''.join(f'{placement.sha(item)}  {item.name}\n' for item in artifacts)
+        for item in artifacts:
+            item.replace(out / item.name)
         placement.atomic_write(out / 'SHA256SUMS', checksum.encode(), 0o644)
     print(checksum, end='')
 
@@ -123,10 +183,11 @@ def package(out, cache):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=ROOT / 'build/release')
+    parser.add_argument('--deb', action='store_true', help='also build an amd64 desktop package with dpkg-dev')
     parser.add_argument('--target-dir', type=Path, default=build_native.default_cache(),
                         help='same cache root used for scripts/build_native.py')
     args = parser.parse_args()
     try:
-        package(args.out.resolve(), args.target_dir.resolve())
+        package(args.out.resolve(), args.target_dir.resolve(), deb=args.deb)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit(f'Packaging failed: {exc}')

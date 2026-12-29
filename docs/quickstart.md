@@ -12,6 +12,7 @@ Choose a new folder for each run. All dimensions are in millimeters.
 ./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"
 ./bin/agent-ee starter --out "$HOME/rc-low-pass" \
     --resistance-ohm 10000 --capacitance-nf 100 --width-mm 30 --height-mm 20
+./studio --open "$HOME/rc-low-pass"
 ```
 
 Look in `$HOME/rc-low-pass/downloads/`. Read `checks.txt`, extract the KiCad project with its libraries and inspect the native schematic and routed PCB. Compare the actual board with the rendered PNGs and the 3D model. The ideal RC filter reaches about 63% of the input voltage after one time constant. Look for that value at 1 ms in `response.csv`.

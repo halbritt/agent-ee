@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 import tempfile
 import threading
@@ -31,6 +32,7 @@ class Busy(ValueError):
 def configure_parser(sub):
     ui = sub.add_parser('studio', help='open the local KiCad design studio in a browser')
     ui.add_argument('--workspace', type=Path, help='directory for builds (default: user data directory)')
+    ui.add_argument('--open', type=Path, metavar='RUN', help='inspect an existing Studio or starter output directory')
     ui.add_argument('--port', type=int, default=0, help='loopback port (default: choose a free port)')
     ui.add_argument('--no-browser', action='store_true', help='print a private link without opening a browser')
     ui.add_argument('--allow-prose', action='store_true',
@@ -266,6 +268,7 @@ class Workspace:
         self.author = author
         self.lock = threading.Lock()
         self.current = None
+        self.attached = {}
         self.closed = False
         self.health = None
         self.checked = 0
@@ -289,13 +292,40 @@ class Workspace:
                 self.current.thread.join()
             os.close(fd)
 
+    def attach(self, directory):
+        """Open a CLI run in place for this session. Requests never supply host paths."""
+        folder = directory.expanduser().resolve(strict=True)
+        path = folder / 'project.json'
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('Choose the output directory of agent-ee starter or a saved Studio build.')
+        data = read_json(path)
+        if (not isinstance(data, dict) or not all(key in data for key in SUMMARY)
+                or data['state'] not in ('complete', 'failed', 'cancelled')):
+            raise ValueError('Choose a finished Studio build.')
+        if folder.parent == self.root and JOB_ID.fullmatch(folder.name):
+            self.get(folder.name)
+            return folder.name
+        # A local CLI run can have any directory name and may have been moved.
+        job_id = uuid4().hex
+        self.attached[job_id] = (folder, dict(data, id=job_id))
+        return job_id
+
+    def project_dir(self, job_id):
+        if not JOB_ID.fullmatch(job_id):
+            raise FileNotFoundError
+        if job_id in self.attached:
+            return self.attached[job_id][0]
+        return self.root / job_id
+
     def get(self, job_id):
         if not JOB_ID.fullmatch(job_id):
             raise FileNotFoundError
+        if job_id in self.attached:
+            return deepcopy(self.attached[job_id][1])
         with self.lock:
             if self.current and self.current.root.name == job_id:
                 return self.current.snapshot()
-        root = self.root / job_id
+        root = self.project_dir(job_id)
         path = root / 'project.json'
         if root.is_symlink() or path.is_symlink() or not path.is_file():
             raise FileNotFoundError
@@ -308,7 +338,7 @@ class Workspace:
         return data
 
     def recent(self):
-        rows = []
+        rows = [{key: data[key] for key in SUMMARY} for _, data in self.attached.values()]
         for folder in self.root.iterdir():
             if not JOB_ID.fullmatch(folder.name):
                 continue
@@ -374,6 +404,7 @@ def headless(args):
         job.thread.join()
         return 130
     result = job.snapshot()
+    print(f'Inspect in Studio with {shlex.join([sys.argv[0], "studio", "--open", str(out)])}', flush=True)
     if result['state'] != 'complete':
         print(result.get('error', result['message']), file=sys.stderr)
         return 1
@@ -396,10 +427,13 @@ def execute(args):
         directory = args.workspace or Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'agent-ee/studio'
         workspace = Workspace(directory, author)
         with workspace.open(), serve(workspace, args.port) as server:
-            print(f'Agent-ee Studio   {server.url}\nWorkspace         {workspace.root}\n'
+            url = server.url
+            if args.open:
+                url += '#build/' + workspace.attach(args.open)
+            print(f'Agent-ee Studio   {url}\nWorkspace         {workspace.root}\n'
                   'Keep this URL private. Press Ctrl-C to stop.', flush=True)
             if not args.no_browser:
-                threading.Thread(target=_open_browser, args=(server.url,), daemon=True).start()
+                threading.Thread(target=_open_browser, args=(url,), daemon=True).start()
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

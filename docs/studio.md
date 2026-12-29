@@ -4,7 +4,23 @@ Design a small two-layer board in your browser, open the result in KiCad and ins
 
 ## Start Studio
 
-Use the **Linux x86-64** bundle from [the Studio prerelease](https://github.com/halbritt/agent-ee/releases/tag/v0.2.0-rc.1). Download the tarball and `SHA256SUMS` into the same directory. The bundle includes the placement engine and kicad-route. It uses your installed electronics tools.
+Use the [Linux x86-64 downloads](https://github.com/halbritt/agent-ee/releases/tag/v0.2.0-rc.1). Download `SHA256SUMS` alongside the package you choose and run the commands in that folder. Stop if the filename and digest do not check out.
+
+### With the package manager
+
+On Debian or Ubuntu with KiCad 10 available, use the amd64 package. It declares the required libraries and installs both native engines and an application-menu entry. Check the proposed packages before approving the installation.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./agent-ee-0.2.0rc1-amd64.deb
+agent-ee studio
+```
+
+You can launch **agent-ee Studio** from the desktop after installation. In the examples below use `agent-ee` wherever you see `./bin/agent-ee` and `agent-ee studio` wherever you see `./studio`.
+
+### Run from a folder
+
+The tarball contains the same program, placement engine and router. It uses your installed electronics tools.
 
 On a Linux system with KiCad **10** packages available, install the following dependencies. On Ubuntu the package names are
 
@@ -18,7 +34,7 @@ kicad-cli version
 Both KiCad versions must start with `10.`. The system Python must be 3.12 or newer. The local KiCad libraries live in `/usr/share/kicad`. On distributions where the CLI and Python bindings are separate packages, install both. The native checks use unprivileged user namespaces with Bubblewrap. A sandbox failure stops the build. Check the **Toolchain** panel for missing dependencies.
 
 ```sh
-sha256sum --check SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf agent-ee-0.2.0rc1-linux-x86_64.tar.gz
 cd agent-ee-0.2.0rc1-linux-x86_64
 ./studio
@@ -41,7 +57,7 @@ To build from a terminal, choose a new output directory each time.
     --resistance-ohm 4700 --capacitance-nf 47 --width-mm 34 --height-mm 22
 ```
 
-The `downloads/` directory contains the same project, previews and reports as Studio. Keep the enclosing directory for the design inputs, intermediate stages and logs. Builds opened through the browser live under `$XDG_DATA_HOME/agent-ee/studio` (normally `~/.local/share/agent-ee/studio`). Use `./studio --workspace DIR` to choose another location. Studio runs one build per workspace at a time.
+Open a finished command-line run with `./studio --open "$HOME/first-filter"`. It appears in **Builds** for the current session. You can edit a copy without modifying the original. The `downloads/` directory contains the same project, previews and reports as Studio. Keep the enclosing directory for the design inputs, intermediate stages and logs. Builds opened through the browser live under `$XDG_DATA_HOME/agent-ee/studio` (normally `~/.local/share/agent-ee/studio`). Use `./studio --workspace DIR` to choose another location. Studio runs one build per workspace at a time.
 
 ## Change the circuit
 

@@ -168,7 +168,7 @@ To reproduce the download, start from a clean committed checkout after
 `build:native` and run `mise run package:linux` or
 `/usr/bin/python3 scripts/package_release.py`. Use the same `--target-dir`
 for both commands if you set a custom cache. The archive and `SHA256SUMS`
-go to `build/release/` unless you set `--out`. The script collects license
+go to `build/release/` unless you set `--out`. Add `--deb` on an amd64 host with `dpkg-dev` for the application-menu package. The script collects license
 notices from the local Cargo cache. Verify the extracted copy with no router
 or planner overrides and run the first board from that copy.
 

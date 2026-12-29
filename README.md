@@ -6,10 +6,17 @@
 
 ## Try it
 
-Use Linux x86-64 with KiCad 10, its Python bindings and stock libraries, Python 3.12+, NumPy, SciPy, ngspice, Bubblewrap and Poppler. The [setup guide](docs/studio.md#start-studio) lists the packages. Download the Linux tarball and `SHA256SUMS` together.
+Use Linux x86-64 with KiCad 10, its Python bindings and stock libraries, Python 3.12+, NumPy, SciPy, ngspice, Bubblewrap and Poppler. The [setup guide](docs/studio.md#start-studio) lists the packages. If your Debian or Ubuntu repositories provide KiCad 10, download the amd64 package and `SHA256SUMS` into the same folder.
 
 ```sh
-sha256sum --check SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./agent-ee-0.2.0rc1-amd64.deb
+agent-ee studio
+```
+
+Prefer to run from a folder? Download the portable tarball and `SHA256SUMS`, check the SHA-256 as above, then run
+
+```sh
 tar -xzf agent-ee-0.2.0rc1-linux-x86_64.tar.gz
 cd agent-ee-0.2.0rc1-linux-x86_64
 ./studio
@@ -23,10 +30,11 @@ Studio serves the workspace on loopback. The starter and the hand-assembly JSON 
 
 ```sh
 ./bin/agent-ee starter --out "$HOME/first-filter"
+./studio --open "$HOME/first-filter"
 ./bin/agent-ee starter --out "$HOME/wider-filter" --resistance-ohm 4700 --width-mm 38
 ```
 
-Each run creates a new directory. Open `downloads/` for the KiCad project, inspection files and any manufacturing package. The [quickstart](docs/quickstart.md) covers editing the circuit and rerunning the compiler.
+These commands use the extracted directory. For a system installation replace `./bin/agent-ee` with `agent-ee` and `./studio` with `agent-ee studio`. Each run creates a new directory. Open `downloads/` for the KiCad project, inspection files and any manufacturing package. The [quickstart](docs/quickstart.md) covers editing the circuit and rerunning the compiler.
 
 ### Build from source
 

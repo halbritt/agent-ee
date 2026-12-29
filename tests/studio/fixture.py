@@ -56,6 +56,9 @@ class Fixture:
         return dict(starter=self.starter, ready=True, version="test", tools=[], jobs=list(self.jobs.values()),
                     prose=False, prose_reason="Start Studio with --allow-prose and sign in to Codex.")
 
+    def project_dir(self, key):
+        return self.root / key
+
     def get(self, key):
         return deepcopy(self.jobs[key])
 

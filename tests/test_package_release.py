@@ -51,6 +51,25 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(tree.getmember(prefix + '/README.md').mode, 0o644)
             self.assertTrue(all(item.isfile() and not item.uid and not item.gid for item in tree))
 
+    def test_desktop_package_uses_a_relocatable_launcher_and_the_same_notices(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        archive = base / 'portable.tar.gz'
+        sources = ['bin/agent-ee', 'LICENSE', 'deployment/agent-ee.desktop', 'crates/kicad-route/LICENSE',
+                   'crates/placement-engine/src/job.rs', 'src/agent_ee/viewer_assets/vendor/LICENSE',
+                   'src/agent_ee/studio_assets/agent-ee.svg']
+        release.write_archive(archive, 'runtime', 1700000000, list(map(Path, sources)), {'RUST-NOTICES.txt': b'rust'})
+        stage = base / 'Extracted application'
+        app = release.debian_tree(stage, archive, 'runtime')
+        launcher = stage / 'usr/bin/agent-ee'
+        self.assertEqual(launcher.resolve(), app / 'bin/agent-ee')
+        self.assertTrue(launcher.stat().st_mode & 0o111)
+        desktop = (stage / 'usr/share/applications/agent-ee.desktop').read_text()
+        self.assertIn('Exec=/usr/bin/agent-ee studio', desktop)
+        self.assertTrue((stage / 'usr/share/icons/hicolor/scalable/apps/agent-ee.svg').is_file())
+        notices = (stage / 'usr/share/doc/agent-ee/copyright').read_text()
+        for attribution in ('drandyhaas', 'halbritt', 'three.js', 'rust'):
+            self.assertIn(attribution, notices)
+
     def test_notices_deduplicate_shared_versions_and_keep_all_terms(self):
         base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         package = dict(name='example', version='1.0', license='MIT', source='registry', id='one',

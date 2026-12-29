@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=agent-ee Studio
+GenericName=PCB design
+Comment=Build, inspect and export KiCad boards in your browser
+Exec=/usr/bin/agent-ee studio
+TryExec=/usr/bin/agent-ee
+Icon=agent-ee
+Terminal=true
+Categories=Development;Electronics;Engineering;
+Keywords=KiCad;PCB;Circuit;Schematic;Gerber;
+StartupNotify=false
