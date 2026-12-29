@@ -67,7 +67,7 @@ LEGACY_SCHEMAS = ('agent-ee.fab-manifest/1',)
 MANIFEST_KEYS = frozenset(('schema', 'candidate_id', 'board_path', 'board_sha256', 'tool', 'files',
                            'headers', 'copper_layers', 'enabled_fab_layers', 'drill', 'designators',
                            'generated_utc'))
-OPTIONAL_MANIFEST_KEYS = frozenset(('bom_variant', 'probe_features', 'via_treatment'))
+OPTIONAL_MANIFEST_KEYS = frozenset(('bom_variant', 'probe_features', 'via_treatment', 'assembly'))
 MAX_MANIFEST_FILES = 4096
 REQUIRED_FILES = ('bom.csv', 'cpl.csv', 'gerbers.zip', 'pcb_summary.json')
 TEMPLATE_SCHEMA = 'agent-ee.jlc-templates/1'
@@ -129,11 +129,18 @@ def validate_params(params):
     registration is checked against the captured project file at run time).
     """
     if (not isinstance(params, dict) or 'netlist_check' not in params or
-            not set(params) <= {'netlist_check', 'assembly_exclusion', 'bom_variant', 'probe_manifest', 'copper_features'}):
+            not set(params) <= {'netlist_check', 'assembly_exclusion', 'bom_variant', 'probe_manifest',
+                                'copper_features', 'hand_assembly'}):
         raise ValueError('fab_export/1 params must be {"netlist_check"} plus optional '
-                         '"assembly_exclusion", "bom_variant", "probe_manifest" and "copper_features"; layer and output overrides are refused in v1')
+                         '"assembly_exclusion", "bom_variant", "probe_manifest" and "copper_features", '
+                         'or "hand_assembly". Layer and output overrides are refused in v1')
     if not isinstance(params['netlist_check'], str) or not params['netlist_check']:
         raise ValueError('netlist_check must name the preceding netlist check')
+    if 'hand_assembly' in params:
+        from .parts_manifest import _path
+        _path(params['hand_assembly'])
+        if set(params) != {'netlist_check', 'hand_assembly'}:
+            raise ValueError('hand assembly requires the complete native BOM without variants or exclusions')
     rule = params.get('assembly_exclusion')
     if 'assembly_exclusion' in params and (not isinstance(rule, str) or rule not in ASSEMBLY_RULES):
         raise ValueError(f'assembly_exclusion {rule!r} is not one of {sorted(ASSEMBLY_RULES)}')
@@ -464,6 +471,8 @@ def copper_footprint_problems(fp, ref, components=None):
 
 def capability(params):
     validate_params(params)
+    if 'hand_assembly' in params:
+        return {'predicates': ['fab-export:hand-assembly']}
     return {'predicates': ['fab-export:jlcpcb-package/1']}
 
 
@@ -1224,6 +1233,8 @@ def _verify_manifest_fields(ctx, data):
         _manifest_fail('stale', f'manifest board_path {data["board_path"]!r} is not the captured scope board')
     if data['board_sha256'] != captured or digest(ctx.inputs / board) != captured:
         _manifest_fail('stale', 'manifest board_sha256 differs from the captured board digest')
+    if 'assembly' in data and data['assembly'] != 'hand':
+        _manifest_fail('manifest', 'unknown assembly mode')
     tool = data['tool']
     if (not isinstance(tool, dict) or set(tool) != {'path', 'version', 'sha256'} or
             not all(isinstance(tool[k], str) and tool[k] for k in tool) or
@@ -1573,7 +1584,12 @@ def check_fab_export(ctx):
     facts['mechanical'] = mechanical
     unsupported += copper_problems + part_problems + exclusion_problems + assembly_problems + mechanical_problems
     try:
-        rows, flagged = bom_rows(parts)
+        if 'hand_assembly' in params:
+            from .hand_assembly import bom_rows as hand_rows
+            rows, flagged = hand_rows(ctx, components, parts), []
+            details['assembly'] = 'hand'
+        else:
+            rows, flagged = bom_rows(parts)
     except ValueError as exc:
         unsupported.append(str(exc))
         rows, flagged = [], []
@@ -1840,6 +1856,8 @@ def _export(ctx, board, board_rel, board_sha, facts, layers, rows, flagged, fab,
                                         'exclusion_rule': rule, 'mechanical': facts['mechanical']},
         'generated_utc': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     }
+    if details.get('assembly') == 'hand':
+        manifest['assembly'] = 'hand'
     if variant is not None:
         manifest['bom_variant'] = {key: variant[key] for key in
                                    ('name', 'project', 'registered', 'native_bom_sha256', 'binding_changes')}
@@ -1874,7 +1892,10 @@ def _export(ctx, board, board_rel, board_sha, facts, layers, rows, flagged, fab,
         raise _error('malformed', f'manifest does not verify: {exc}') from exc
     ctx.evidence('fab/manifest.json')
     details['manifest_sha256'] = digest(fab / 'manifest.json')
+    hand = details.get('assembly') == 'hand'
     ctx.result['limitations'].append(
+        'Hand assembly only. Source parts by value and footprint. Native positions are for reference, '
+        'without supplier rotation or centroid corrections.' if hand else
         'CPL rotations are the native KiCad position-file values; no JLC rotation, offset or '
         'pin-1 policy was applied; the cpl_rotation check (AGENTEE-72) corrects them')
     ctx.result.add_limitation(
@@ -1895,7 +1916,8 @@ def _export(ctx, board, board_rel, board_sha, facts, layers, rows, flagged, fab,
             'reports the disagreement as a designator_parity defect')
     ctx.result['execution'] = 'ok'
     ctx.result['outcome'] = 'pass'
-    ctx.result['summary'] = (f"JLCPCB fab package exported by kicad-cli {version}: "
+    label = 'Hand assembly' if hand else 'JLCPCB'
+    ctx.result['summary'] = (f"{label} fab package exported by kicad-cli {version}: "
                              f"{len(expected)} layer plots ({facts['copper_layers']} copper), PTH/NPTH "
                              f"drills, {len(rows)} BOM row(s), {len(cpl)} CPL row(s), "
                              f"{len(excluded)} rule-excluded part(s), manifest bound to "
@@ -1906,7 +1928,9 @@ def _export(ctx, board, board_rel, board_sha, facts, layers, rows, flagged, fab,
 
 def describe_fab_export(ctx):
     from pathlib import PurePosixPath
+    from . import hand_assembly
     descriptor = capability(ctx.params)
+    hand_assembly.describe(ctx)
     from .probe_features import immutable_inputs
     for path in immutable_inputs(ctx.params, ctx.files, ctx.inputs, ctx.scope):
         ctx.captured(path, immutable=True)

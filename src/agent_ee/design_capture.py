@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
 import urllib.request
 
@@ -220,10 +221,12 @@ def capture_supplier(lcsc, out, *, endpoint=SUPPLIER_ENDPOINT):
 
 
 def _capture_design(design, out, *, kicad_root, stock_endpoint, supplier_endpoint, model_sources):
-    """Download only. Partial captures remain inspectable after failure."""
+    """Capture selected CAD first. Only supplier assembly downloads additional data."""
     validate(design)
     from .models3d import validate_model_sources
     if model_sources is not None:
+        if design.get("assembly") == "hand":
+            raise DesignError(["assembly: hand assembly uses the local KiCad library. Omit --model-sources"])
         validate_model_sources(model_sources)
     if out.exists() or out.is_symlink():
         raise FileExistsError(
@@ -240,6 +243,39 @@ def _capture_design(design, out, *, kicad_root, stock_endpoint, supplier_endpoin
     from .footprint_rules import check as check_footprint_rules
 
     check_footprint_rules(design, out / "cad", out / "footprint-rules")
+    if design.get("assembly") == "hand":
+        _capture_local_models(out, kicad_root)
+    else:
+        _capture_supplier_data(design, out, stock_endpoint, supplier_endpoint, model_sources)
+    write_json(
+        out / "capture.json",
+        dict(
+            schema="agent-ee.design-capture/1",
+            files={
+                str(p.relative_to(out)): digest(p)
+                for p in sorted(out.rglob("*"))
+                if p.is_file()
+            },
+        ),
+    )
+    validate(design, out)
+
+
+def _capture_local_models(out, kicad_root):
+    """Copy just the stock models referenced by the selected footprints."""
+    libraries = (kicad_root / "3dmodels").resolve()
+    for rel in model_references(out / "cad"):
+        source = libraries / rel
+        if not source.is_file() or not source.resolve().is_relative_to(libraries):
+            raise DesignError([
+                f"parts.footprint: install the KiCad 3D models library containing {source}"
+            ])
+        target = out / "lib3d" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
+def _capture_supplier_data(design, out, stock_endpoint, supplier_endpoint, model_sources):
     from .jlc_stock_capture import capture_jlc_stock
 
     catalog = capture_jlc_stock(
@@ -283,18 +319,6 @@ def _capture_design(design, out, *, kicad_root, stock_endpoint, supplier_endpoin
     write_json(out / "models-report.json", report)
     if report["missing"]:
         raise DesignError(missing_models(design, out / "cad", report))
-    write_json(
-        out / "capture.json",
-        dict(
-            schema="agent-ee.design-capture/1",
-            files={
-                str(p.relative_to(out)): digest(p)
-                for p in sorted(out.rglob("*"))
-                if p.is_file()
-            },
-        ),
-    )
-    validate(design, out)
 
 
 def capture_design(

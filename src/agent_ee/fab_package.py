@@ -149,6 +149,8 @@ PACKAGE_PARAMS = ('model_libraries', 'assembly_profile')
 def validate_params(params):
     fab_export.validate_params(export_params(params))
     fab_consistency.model_libraries(params)
+    if 'hand_assembly' in params and 'assembly_profile' in params:
+        raise ValueError('hand assembly cannot use a supplier assembly profile')
     profile = params.get('assembly_profile') if isinstance(params, dict) else None
     if profile is not None and (not isinstance(profile, str) or not profile or profile.startswith('/')
                                 or '..' in profile.split('/')):
@@ -200,7 +202,7 @@ def capability(params, scope, spec, prerequisite, captured):
         captured(params['assembly_profile'], immutable=True)
     for receipt in fab_consistency.model_libraries(params).values():
         captured(receipt, immutable=True)
-    predicates = (fab_export.capability(export_params(params))['predicates'] + list(fab_consistency.PREDICATES)
+    predicates = (fab_export.capability(export_params(params))['predicates'] + fab_consistency.predicates(params)
                   + PREDICATES)
     return predicates
 
@@ -519,6 +521,13 @@ def assess_orientation(ctx, rotation):
     else:
         native_cpl = (ctx.work / 'fab' / 'cpl.csv').read_text(encoding='utf-8')
     rel = ctx.params.get('assembly_profile')
+    if 'hand_assembly' in ctx.params:
+        # The consistency gate checked native rotation against every saved footprint.
+        # This assessment covers the supplier placement frame only.
+        return dict(schema=ASSESSMENT_SCHEMA, profile_id=None, profile_sha256=None,
+                    rotation_status=rotation['status'], software_assessment='not_applicable',
+                    reason='Hand assembly uses native positions without supplier angle correction.',
+                    rows=[], unassessed_rows=[], supplier_confirmation='not_applicable')
     if rel is None:
         return unassessed_record(rotation, native_cpl, 'no assembly profile declared')
     path = ctx.inputs / rel
@@ -619,7 +628,9 @@ def orientation_assessment(profile, profile_sha256, rotation, report, native_cpl
 
 def describe_fab_package(ctx):
     from pathlib import PurePosixPath
+    from . import hand_assembly
     ctx.result['predicates'] = capability(ctx.params, ctx.scope, ctx.spec, ctx.prerequisite, ctx.captured)
+    hand_assembly.describe(ctx)
     from .probe_features import immutable_inputs
     for path in immutable_inputs(ctx.params, ctx.files, ctx.inputs, ctx.scope):
         ctx.captured(path, immutable=True)

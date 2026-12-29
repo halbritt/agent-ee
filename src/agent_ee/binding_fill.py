@@ -122,6 +122,9 @@ def fill(root, intent, manifest, refs, deviations, *, captures, ratings=None, so
             (not migration_only and set(refs['components']) != set(physical))):
         raise ValueError('part_ref coverage must equal all non-power components')
     assembly, dependencies = assembly_declarations(root, deviations)
+    hand = manifest.get('assembly') == 'hand'
+    if hand and (ratings is not None or deviations['deviations']):
+        raise ValueError('hand assembly accepts no supplier ratings or deviations')
     dependencies.update(qualified['dependencies'])
     dependencies.update({(Path(captures) / lib['path']).as_posix(): lib['sha256'] for lib in intent['libraries']})
     parts = {p['id']: p for p in manifest['parts']}
@@ -186,6 +189,12 @@ def fill(root, intent, manifest, refs, deviations, *, captures, ratings=None, so
         if instances is None and not any(s['sheet'] == '/' and s['reference'] == comp['reference']
                                          for s in part['instances']):
             raise ValueError('component reference outside part instance allocation: ' + cid)
+        if hand:
+            if comp['value'] != part['value'] or comp.get('part_binding') or not comp.get('in_bom', True):
+                raise ValueError('hand assembly requires the declared value and no purchasing fields: ' + cid)
+            records.append(dict(component=cid, reference=comp['reference'], part_ref=part['id'],
+                                fields={}, assembly_deviation=None, value=part['value']))
+            continue
         if is_probe(part):
             if instances is not None:
                 raise ValueError('probe features take root-sheet allocations only: ' + cid)

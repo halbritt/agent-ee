@@ -19,6 +19,7 @@ from .copper_features import is_copper
 SCHEMA = 'agent-ee.parts/1'
 PREDICATE = 'parts:declared-membership-multiplicity/1'
 IDENTITY_FIELDS = ('lib_id', 'footprint', 'lcsc', 'mpn', 'manufacturer')
+HAND_FIELDS = ('lib_id', 'footprint', 'value')
 LIMIT = ('Declared native membership/multiplicity only. Captured declarations and catalog claims '
          'are not authenticated owner approval, live stock, assembly readiness, datasheet '
          'applicability, component suitability, procurement or hardware acceptance.')
@@ -69,8 +70,9 @@ def _named_blob(part):
 
 def validate_manifest(document):
     """Validate the complete versioned proposal; no I/O or authority inference."""
+    hand = isinstance(document, dict) and document.get('assembly') == 'hand'
     exact_fields(document, ('schema', 'declaration_source', 'catalog', 'selection', 'cad',
-                            'property_fields', 'population', 'parts'))
+                            'property_fields', 'population', 'parts', *(('assembly',) if hand else ())))
     if document['schema'] != SCHEMA:
         raise ValueError('unsupported parts schema; experimental rung records require migration')
     _blob(document['declaration_source'], True)
@@ -80,6 +82,8 @@ def validate_manifest(document):
     exact_fields(fields, ('lcsc', 'mpn', 'manufacturer'))
     if len(set(nonempty(v) for v in fields.values())) != 3:
         raise ValueError('distinct exact native property fields required')
+    if hand and (document['catalog'] is not None or document['selection'] is not None):
+        raise ValueError('hand assembly selects parts by value and footprint, without a purchase catalog')
     if document['catalog'] is not None:
         _validate_generic_sources(document)
     elif document['selection'] is not None:
@@ -99,6 +103,8 @@ def validate_manifest(document):
     ids, selectors, selection_ids = set(), set(), set()
     for part in parts:
         if is_probe(part) or is_copper(part):
+            if hand:
+                raise ValueError('hand assembly requires populated parts with values and footprints')
             from . import probe_features, copper_features
             (copper_features if is_copper(part) else probe_features).validate_part(part)
             if part['id'] in ids:
@@ -110,11 +116,15 @@ def validate_manifest(document):
                     raise ValueError('unique sheet/reference selector required')
                 selectors.add(key)
             continue
-        fields = ('id', 'role', 'required', 'instances', 'selection_id', *IDENTITY_FIELDS,
-                  'stock', 'datasheet')
-        if named_selection(part):
-            fields += ('selection', 'package')
-        exact_fields(part, (*fields, 'pin_contract') if isinstance(part, dict) and 'pin_contract' in part else fields)
+        identity_fields = HAND_FIELDS if hand else IDENTITY_FIELDS
+        fields = ('id', 'role', 'required', 'instances', 'selection_id', *identity_fields)
+        if not hand:
+            fields += ('stock', 'datasheet')
+            if named_selection(part):
+                fields += ('selection', 'package')
+            if isinstance(part, dict) and 'pin_contract' in part:
+                fields += ('pin_contract',)
+        exact_fields(part, fields)
         if named_selection(part):
             selection = part['selection']
             exact_fields(selection, ('kind', 'lcsc', 'part_record', 'part_record_sha256', 'decision_ref'))
@@ -125,11 +135,11 @@ def validate_manifest(document):
             nonempty(part['package'])
             if not isinstance(part['datasheet'], dict) or part['datasheet'].get('status') != 'captured':
                 raise ValueError('named part requires a captured datasheet')
-        elif document['catalog'] is None:
+        elif not hand and document['catalog'] is None:
             raise ValueError('generic parts require canonical catalog selection')
         if 'pin_contract' in part:
             _blob(part['pin_contract'])
-        for field in ('id', 'role', 'selection_id', *IDENTITY_FIELDS):
+        for field in ('id', 'role', 'selection_id', *identity_fields):
             nonempty(part[field])
         if part['id'] in ids or part['selection_id'] in selection_ids:
             raise ValueError('duplicate logical part or selection allocation')
@@ -140,14 +150,6 @@ def validate_manifest(document):
         for field in ('lib_id', 'footprint'):
             if part[field].count(':') != 1 or not all(part[field].split(':')):
                 raise ValueError('exact library:member identity required')
-        external = named_selection(part) and part['selection']['kind'] == 'external'
-        if external:
-            if part['lcsc'] != 'NO_LCSC' or part['stock'] is not None:
-                raise ValueError('external parts require NO_LCSC and unknown stock')
-        elif not re.fullmatch('C[1-9][0-9]*', part['lcsc']):
-            raise ValueError('exact LCSC required')
-        if part['stock'] is not None and (type(part['stock']) is not int or part['stock'] < 0):
-            raise ValueError('stock must be historical integer or null')
         if not isinstance(part['instances'], list) or not part['instances']:
             raise ValueError('explicit nonempty instance capacity required')
         for selector in part['instances']:
@@ -156,6 +158,18 @@ def validate_manifest(document):
             if not sheet.startswith('/') or not sheet.endswith('/') or (sheet, ref) in selectors:
                 raise ValueError('unique sheet/reference selector required')
             selectors.add((sheet, ref))
+        if hand:
+            if not part['required']:
+                raise ValueError('hand assembly requires a fully populated BOM')
+            continue
+        external = named_selection(part) and part['selection']['kind'] == 'external'
+        if external:
+            if part['lcsc'] != 'NO_LCSC' or part['stock'] is not None:
+                raise ValueError('external parts require NO_LCSC and unknown stock')
+        elif not re.fullmatch('C[1-9][0-9]*', part['lcsc']):
+            raise ValueError('exact LCSC required')
+        if part['stock'] is not None and (type(part['stock']) is not int or part['stock'] < 0):
+            raise ValueError('stock must be historical integer or null')
         sheet = part['datasheet']
         if isinstance(sheet, dict) and 'source_selection' in sheet:
             from .datasheet_selection import validate_ref
@@ -242,6 +256,8 @@ def dependency_closure(document, root, reads=None):
         raise ValueError('CAD member closure identity mismatch')
     blobs += cad_blobs
     for part in document['parts']:
+        if document.get('assembly') == 'hand':
+            continue  # All immutable inputs for these parts are CAD and the declaration.
         if is_probe(part) or is_copper(part):
             feature = part['copper'] if is_copper(part) else part['probe']
             blobs += [feature['symbol'], feature['footprint']]
@@ -282,11 +298,17 @@ def dependency_closure(document, root, reads=None):
     return dict(sorted(closure.items()))
 
 
+def _catalog_parts(document):
+    if document.get('assembly') == 'hand':
+        return []
+    return [p for p in document['parts'] if not named_selection(p) and not is_probe(p) and not is_copper(p)]
+
+
 def qualify_manifest(document, root):
     """Rederive selection and captured CAD identities; never authenticate approval."""
     reads = CallReads()
     closure = dependency_closure(document, root, reads)
-    generic = [p for p in document['parts'] if not named_selection(p) and not is_probe(p) and not is_copper(p)]
+    generic = _catalog_parts(document)
     selection, choices, quantities = None, {}, {}
     if document['catalog'] is not None:
         requirements = strict_json(_read_blob(root, document['selection']['requirements'], reads))
@@ -313,6 +335,10 @@ def qualify_manifest(document, root):
         raise ValueError('CAD assignments must name each logical part exactly once')
     missing = []
     for part in document['parts']:
+        if any(part[k] != assignments[part['id']][k] for k in ('lib_id', 'footprint')):
+            raise ValueError('CAD identity differs from logical part: ' + part['id'])
+        if document.get('assembly') == 'hand':
+            continue
         if is_probe(part) or is_copper(part):
             from . import probe_features, copper_features
             (copper_features if is_copper(part) else probe_features).qualify(part, root)
@@ -341,8 +367,6 @@ def qualify_manifest(document, root):
                 raise ValueError('declared identity/stock differs from canonical catalog row: ' + part['id'])
             if len(part['instances']) != quantities[part['selection_id']]:
                 raise ValueError('instance capacity differs from per-board selection quantity')
-        if any(part[k] != assignments[part['id']][k] for k in ('lib_id', 'footprint')):
-            raise ValueError('CAD identity differs from logical part: ' + part['id'])
         if not is_probe(part) and not is_copper(part) and part['datasheet']['status'] == 'unavailable' and part['datasheet']['required']:
             missing.append(dict(part_id=part['id'], reason=part['datasheet']['reason']))
     cad_manifest = strict_json(_read_blob(root, document['cad']['manifest'], reads))
@@ -375,7 +399,7 @@ def prepare_manifest(proposal, root):
     This function creates neither an approval receipt nor approval authority.
     """
     document = copy.deepcopy(proposal)
-    generic = [p for p in document['parts'] if not named_selection(p) and not is_probe(p) and not is_copper(p)]
+    generic = _catalog_parts(document)
     if generic:
         catalog = document['catalog']
         requirements = strict_json(_read_blob(root, document['selection']['requirements']))

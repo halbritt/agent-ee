@@ -9,7 +9,7 @@ import uuid
 from xml.etree.ElementTree import ParseError
 from pathlib import Path
 
-from .parts_manifest import (IDENTITY_FIELDS, LIMIT, PREDICATE, dependency_closure,
+from .parts_manifest import (HAND_FIELDS, IDENTITY_FIELDS, LIMIT, PREDICATE, dependency_closure,
                              load_manifest, qualify_manifest, read_captured)
 from .storage import digest, identity, write_json
 from .probe_features import is_probe, native_component
@@ -144,8 +144,11 @@ def compare_inventory(document, graph, virtual, missing_provenance=(), probes=No
                 continue
             if not comp['on_board']:
                 row['findings'].append(dict(code='declared_physical_instance_off_board'))
-            for field in IDENTITY_FIELDS:
-                actual = comp[field] if field in ('lib_id', 'footprint') else comp['properties'].get(
+            hand = document.get('assembly') == 'hand'
+            if hand and not comp['in_bom']:
+                row['findings'].append(dict(code='hand_part_excluded_from_bom'))
+            for field in HAND_FIELDS if hand else IDENTITY_FIELDS:
+                actual = comp[field] if field in HAND_FIELDS else comp['properties'].get(
                     document['property_fields'][field])
                 if actual is None or actual == '':
                     unknown = True
