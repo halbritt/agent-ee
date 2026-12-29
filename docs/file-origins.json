@@ -583,6 +583,27 @@
         "fixtures/kicad-happy/ac4-false-positives/correction.patch"
       ]
     },
+    "KICAD-ROUTE-NATIVE": {
+      "name": "kicad-route native engine and KiCad I/O bridge",
+      "description": "The router crate, native KiCad bridge, engine tests, example, license and import identification. UPSTREAM records the donor commit and digest. No campaign or third-party board collection is included.",
+      "upstream": {
+        "repository": "https://github.com/halbritt/kicad-route",
+        "license_file": "LICENSE",
+        "revision_file": "crates/kicad-route/UPSTREAM"
+      },
+      "upstream_license": "MIT, copyright (c) 2026 halbritt. Full notice in crates/kicad-route/LICENSE.",
+      "license_verified": true,
+      "license_basis": "upstream",
+      "permission_status": "owner-confirmed",
+      "owner_decision": "Integrate the router into agent-ee for release. The maintainer retained its MIT license under delegated authority.",
+      "owner_record": {
+        "date": "2026-12-29",
+        "decision": "I want to merge kicad-route into it without disturbing the RSI campaign.",
+        "where": "Direct owner request for the agent-ee Studio release, 2026-12-29",
+        "class": "direct",
+        "applies": "Native router sources and distribution under their existing MIT license"
+      }
+    },
     "KICAD-ROUTE-IMPEDANCE": {
       "name": "Saved pair geometry checks and impedance equations from kicad-route",
       "description": "The saved copper, launch and reference-plane checks in placement_impedance.py adapt src/kicad_route/pair_impedance.py. The nominal impedance equations follow rust-engine/src/diff_pair.rs.",
@@ -618,6 +639,15 @@
     }
   },
   "rules": [
+    {
+      "paths": [
+        "crates/kicad-route/"
+      ],
+      "kind": "third-party-source",
+      "origins": [
+        "KICAD-ROUTE-NATIVE"
+      ]
+    },
     {
       "paths": [
         "fixtures/fab-records/retained.zip"

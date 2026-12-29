@@ -88,6 +88,16 @@ fi
 exec mise run host:exec -- --timeout "${HOST_TEST_TIMEOUT:-60m}" -- env AGENT_EE_REQUIRE_TOOLCHAIN=1 PYTHONPATH=src:tests /usr/bin/python3 scripts/strict_suite.py "$@"
 ' sh'''
 
+[tasks."build:native"]
+description = "Build the bundled Rust router and placement engine locally (use --offline for a populated Cargo cache)"
+run = "mise run host:exec -- --timeout 45m --weight 1 -- /usr/bin/python3 scripts/build_native.py"
+
+[tasks."test:router"]
+description = "Run the integrated Rust router's own tests against its locked dependencies"
+run = """sh -eu -c '
+exec mise run host:exec -- --timeout 45m --weight 1 -- cargo test --locked --jobs 1 --target-dir "${CARGO_TARGET_DIR:-$HOME/.cache/agent-ee/router-tests}" --manifest-path crates/kicad-route/rust-engine/Cargo.toml "$@"
+' sh"""
+
 [tasks."test:engine"]
 description = "Run the Rust placement engine's unit and regression tests (cargo test on crates/placement-engine); extra cargo test arguments after --"
 run = '''sh -eu -c '

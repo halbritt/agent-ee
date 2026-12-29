@@ -120,10 +120,20 @@ def runtime_identity(helper_path=__file__):
     versions, files = {}, {}
     for name in ('numpy', 'scipy'):
         dist = importlib.metadata.distribution(name)
-        if not dist.version or not dist.files:
+        entries = dist.files
+        # Debian installs NumPy/SciPy without a wheel RECORD. Include the
+        # installed modules and native extensions in the same job fingerprint.
+        if not entries:
+            package = Path(dist.locate_file(name))
+            if not (package / '__init__.py').is_file():
+                raise ValueError('pose solver cannot locate installed files for ' + name)
+            entries = [p.relative_to(package.parent)
+                       for root in (package, package.with_suffix('.libs'))
+                       for p in root.rglob('*') if p.is_file() and '__pycache__' not in p.parts]
+        if not dist.version or not entries:
             raise ValueError('pose solver requires a version and installed file list for ' + name)
         versions[name] = dist.version
-        for entry in dist.files:
+        for entry in entries:
             if entry.suffix == '.pyc':
                 continue
             path = Path(dist.locate_file(entry)).resolve(strict=True)
@@ -135,14 +145,18 @@ def runtime_identity(helper_path=__file__):
                 python_version=sys.version, helper_sha256=hashlib.sha256(Path(helper_path).read_bytes()).hexdigest())
 
 
+def numerical_python(checkout):
+    from .kicad_route_attempt import PYTHON, bundled_router
+    return PYTHON if bundled_router(checkout) else str(Path(checkout) / '.venv-krt/bin/python')
+
+
 def child_argv(checkout):
     """Use only the already qualified checkout's numerical interpreter."""
     legacy = sys.modules.get('agent_ee.acquisition.placement') or sys.modules.get('agent_ee.acquisition_placement')
     if legacy is not None and getattr(legacy, 'child_argv', None) != child_argv and hasattr(legacy, 'child_argv'):
         return legacy.child_argv(checkout)
     from .kicad_route_attempt import ROUTER_PYTHON_FLAGS
-    interpreter = Path(checkout) / '.venv-krt/bin/python'
-    return [str(interpreter), '-I', *ROUTER_PYTHON_FLAGS, '-c',
+    return [numerical_python(checkout), '-I', *ROUTER_PYTHON_FLAGS, '-c',
             'import sys; sys.path.insert(0, sys.argv[1]); '
             'from agent_ee.pose_milp import main; main()',
             str(Path(__file__).resolve().parent.parent)]

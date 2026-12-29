@@ -42,3 +42,7 @@ archives and the fome-mc reference block captures under fixtures/fome-mc/.
 These files are not offered under this license. docs/file-origins.json lists
 each one with its origin, known upstream license and publication status, and
 docs/third-party-origins.md summarizes them.
+
+The bundled kicad-route engine and native bridge carry their upstream MIT
+notice in crates/kicad-route/LICENSE. The browser viewer includes three.js
+under its own MIT notice in src/agent_ee/viewer_assets/vendor/LICENSE.

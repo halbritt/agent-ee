@@ -22,9 +22,8 @@ content is unchanged and every declared check passes (AGENTEE-640). An error
 the unchanged input already reports is counted as pre-existing and rejects
 nothing; the report never calls a board "clean".
 
-Attribution (F-M6-G2): routing invokes the MIT-licensed ``kicad-route``
-Rust engine (``kicad-route-engine route-native``, whose isolated KRT Python
-dependencies under ``src/kicad_route/router/`` carry their upstream MIT LICENSE).
+Routing invokes the MIT-licensed kicad-route Rust engine and its native
+KiCad I/O bridge. See crates/kicad-route/LICENSE.
 """
 import argparse
 from collections import Counter

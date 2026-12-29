@@ -281,7 +281,11 @@ def _agent_ee_repo_root():
 
 
 def resolve_kicad_route_checkout(explicit=None):
-    """Resolve the kicad-route checkout: explicit -> env -> /opt/kicad-route -> sibling ../kicad-route."""
+    """Use a requested router, the sandbox mount, or the built-in engine.
+
+    Developers with an unbuilt source tree can still use a sibling checkout.
+    Never combine a bundled bridge with a binary found in another checkout.
+    """
     if explicit is not None and str(explicit).strip():
         return Path(str(explicit).strip()).expanduser()
     env = os.environ.get('AGENT_EE_KICAD_ROUTE_CHECKOUT', '').strip()
@@ -291,12 +295,15 @@ def resolve_kicad_route_checkout(explicit=None):
     if sandbox_checkout.is_dir():
         return sandbox_checkout
     repo_root = _agent_ee_repo_root()
+    native = repo_root / 'crates/kicad-route'
+    if (native / 'rust-engine/target/release/kicad-route-engine').is_file():
+        return native
     main_root = _git_main_repo_root(repo_root)
     for base in (repo_root, main_root):
         sibling = base.parent / 'kicad-route'
         if sibling.is_dir():
             return sibling
-    return sandbox_checkout
+    return native if (native / 'UPSTREAM').is_file() else sandbox_checkout
 
 
 def is_rust_capable_checkout(checkout):
@@ -333,7 +340,7 @@ def resolve_kicad_route_engine(checkout=None):
     sandbox_engine = Path(SANDBOX['engine'])
     if sandbox_engine.is_file() and (not explicit or Path(co) == Path(SANDBOX['checkout'])):
         return sandbox_engine
-    if explicit:
+    if explicit or bundled_router(co):
         return None
     repo_root = _agent_ee_repo_root()
     main_root = _git_main_repo_root(repo_root)
@@ -3935,8 +3942,27 @@ def links_of(entries):
     return sorted(rel for rel, e in entries.items() if e[0] in ('link', 'other'))
 
 
+def bundled_router(checkout):
+    """The in-tree native distribution has an upstream revision, no nested git repository."""
+    root = Path(checkout)
+    return not os.path.lexists(root / '.git') and (root / 'UPSTREAM').is_file()
+
+
+def _upstream(checkout):
+    path = Path(checkout) / 'UPSTREAM'
+    if path.is_symlink() or path.stat().st_size > 256:
+        raise OSError('invalid bundled router UPSTREAM file')
+    fields = path.read_text(encoding='ascii').split()
+    if (len(fields) != 2 or not COMMIT.fullmatch(fields[0])
+            or not re.fullmatch('[0-9a-f]{64}', fields[1])):
+        raise OSError('expected kicad-route commit and source digest in UPSTREAM')
+    return fields
+
+
 def checkout_commit(checkout):
     """HEAD commit from the git files themselves; running git could write the index."""
+    if bundled_router(checkout):
+        return _upstream(checkout)[0]
     git = Path(checkout) / '.git'
     if git.is_symlink():
         raise OSError(f'checkout .git must not be a symlink: {git}')
@@ -3966,7 +3992,8 @@ def code_files(checkout):
     file anywhere in these trees is a problem."""
     checkout = Path(checkout)
     problems, files = [], {}
-    tops = ['bin', 'src']
+    bundled = bundled_router(checkout)
+    tops = [] if bundled else ['bin', 'src']
     rust_capable = is_rust_capable_checkout(checkout)
     if rust_capable:
         tops.append('tools')
@@ -3987,7 +4014,10 @@ def code_files(checkout):
             elif entry[0] != 'dir':
                 problems.append(f'link or special file in tool code: {top}/{rel}')
     if rust_capable:
-        for rel in ('rust-engine/Cargo.toml', 'rust-engine/Cargo.lock', 'LICENSE'):
+        build_inputs = ['rust-engine/Cargo.toml', 'rust-engine/Cargo.lock', 'LICENSE']
+        if bundled:
+            build_inputs.append('rust-engine/build.rs')
+        for rel in build_inputs:
             path = checkout / rel
             if path.is_symlink():
                 problems.append(f'link or special file in tool code: {rel}')
@@ -4031,6 +4061,17 @@ def checkout_record(checkout):
             commit = None
     files, code_problems = code_files(checkout)
     problems += code_problems
+    if bundled_router(checkout):
+        # Source archives and release bundles have no .git. Compare the actual
+        # engine and native I/O sources on both sides of the sandbox boundary.
+        code_sha = canonical_identity(files)
+        clean = False
+        if commit:
+            upstream, expected = _upstream(checkout)
+            clean = commit == upstream and code_sha == expected and not code_problems
+            if not clean:
+                problems.append('bundled kicad-route sources differ from UPSTREAM')
+        return dict(commit=commit, clean=clean, code_sha256=code_sha, code_files=len(files)), problems
     clean, entries = tree_status(checkout)
     if clean is None:
         problems.append('cannot tell whether the router checkout is clean: ' + '; '.join(entries))
@@ -4067,7 +4108,8 @@ def preflight(checkout, state, backend, *, mounted_at):
             problems.append('missing kicad-route LICENSE')
         engine_bin = resolve_kicad_route_engine(checkout)
         if engine_bin is None or not engine_bin.is_file() or not os.access(engine_bin, os.X_OK):
-            problems.append('missing executable kicad-route-engine binary')
+            problems.append('missing executable kicad-route-engine binary' + (
+                ' (run scripts/build_native.py)' if bundled_router(checkout) else ''))
         try:
             separate_manifest = (state.resolve() != checkout.resolve() and (state / 'manifest.json').is_file())
         except OSError:
@@ -5599,7 +5641,7 @@ def _identities(request, layout, generation=None):
         return tree_identity(root) if root.is_dir() and not root.is_symlink() else None
 
     checkout, state = Path(layout['checkout']), Path(layout['state'])
-    code_tops = ['bin', 'src']
+    code_tops = [] if bundled_router(checkout) else ['bin', 'src']
     if is_rust_capable_checkout(checkout):
         code_tops += ['tools', 'rust-engine/src']
     identities = {'code': {top: identity_of(checkout / top) for top in code_tops},

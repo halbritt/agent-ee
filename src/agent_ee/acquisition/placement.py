@@ -122,8 +122,8 @@ def child_argv(checkout):
     bytecode cached in its environment (kicad_route_attempt.ROUTER_PYTHON_FLAGS), like
     pose_milp.child_argv, which returns this command once this module is loaded."""
     from ..kicad_route_attempt import ROUTER_PYTHON_FLAGS
-    interpreter = Path(checkout) / '.venv-krt/bin/python'
-    return [str(interpreter), '-I', *ROUTER_PYTHON_FLAGS, '-c',
+    from ..pose_milp import numerical_python
+    return [numerical_python(checkout), '-I', *ROUTER_PYTHON_FLAGS, '-c',
             'import sys; sys.path.insert(0, sys.argv[1]); '
             'from agent_ee.acquisition.placement import main; main()',
             str(Path(__file__).resolve().parents[2])]

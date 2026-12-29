@@ -4,10 +4,19 @@ import os
 import sys
 from pathlib import Path
 
-source = str(Path(__file__).resolve().parents[1] / "src")
+root = Path(__file__).resolve().parents[1]
+source = str(root / "src")
 sys.path.insert(0, source)
 # Native producers start fresh Python processes to avoid KiCad's project cache.
 os.environ['PYTHONPATH'] = source + (os.pathsep + os.environ['PYTHONPATH'] if os.environ.get('PYTHONPATH') else '')
+# Keep the tested planner with this installation, including its child processes.
+if 'AGENT_EE_RUST_PLANNER' not in os.environ and (root / 'build/placement-engine/agent-ee-placement').is_file():
+    from agent_ee.placement_job import _checkout_engine
+    from agent_ee.placement_runtime import PlanningProcessError
+    try:
+        os.environ['AGENT_EE_RUST_PLANNER'] = str(_checkout_engine(root))
+    except PlanningProcessError as exc:
+        sys.exit(f'agent-ee: {exc}')
 from agent_ee.cli import main
 
 raise SystemExit(main())

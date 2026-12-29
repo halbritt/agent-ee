@@ -177,6 +177,7 @@ def _step(request, checkout, state, legacy_table=None):
     if state is not None:
         mounts.append({'source': state, 'at': attempt.SANDBOX['state']})
     native = attempt.is_native_request(request, checkout)
+    source = '/rust-engine/src' if native and attempt.bundled_router(checkout) else '/src'
     if native:
         engine_bin = attempt.resolve_kicad_route_engine(checkout)
         if engine_bin is not None and engine_bin.is_file():
@@ -188,7 +189,7 @@ def _step(request, checkout, state, legacy_table=None):
                       if native else {'artifact': 'routing/attempt/result.json', 'key': 'backend'})
     return {'schema': 'agent-ee.stage-step/1', 'stage': 'routing', 'step': f'kicad-route-{request["backend"]}',
             'argv': [attempt.PYTHON, '-I', '-B', ADAPTER_AT, *_request_argv(request)],
-            'mounts': mounts, 'source': attempt.SANDBOX['checkout'] + '/src',
+            'mounts': mounts, 'source': attempt.SANDBOX['checkout'] + source,
             'backend_report': backend_report,
             'writes': {target: f'routing/candidate/{target}'}, 'artifacts': list(ARTIFACTS),
             'adoptable_exits': [0, 2], 'timeout_s': request['timeout_s'] + STEP_MARGIN_S}
@@ -894,10 +895,13 @@ def _receipt_step(receipt, request):
         {'artifact': 'routing/attempt/result.json', 'key': 'backend'},
         {'artifact': f'routing/attempt/{attempt.NATIVE_OPERATION_FILE}', 'key': 'binary'},
     )
+    sources = [attempt.SANDBOX['checkout'] + '/src']
+    if spec['backend_report'] == expected_backend_reports[1]:
+        sources.append(attempt.SANDBOX['checkout'] + '/rust-engine/src')
     if (spec['stage'] != 'routing' or spec['step'] != f'kicad-route-{request["backend"]}' or
             spec['writes'] != {target: f'routing/candidate/{target}'} or spec['adoptable_exits'] != [0, 2] or
             spec['backend_report'] not in expected_backend_reports or
-            spec['artifacts'] != list(ARTIFACTS) or spec['source'] != attempt.SANDBOX['checkout'] + '/src' or
+            spec['artifacts'] != list(ARTIFACTS) or spec['source'] not in sources or
             spec['version_argv'] is not None or
             ADAPTER_AT not in mounts or attempt.SANDBOX['checkout'] not in mounts or
             (attempt.SANDBOX['state'] in mounts) != (request['state'] == 'separate') or
