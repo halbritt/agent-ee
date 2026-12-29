@@ -103,6 +103,30 @@ class StudioCase(unittest.TestCase):
                     self.assertEqual(self.request('api/jobs', body)[0], 400)
         self.assertEqual(self.workspace.recent(), [])
 
+    def test_json_editor_round_trip_is_local_and_preserves_user_text(self):
+        status, design, _ = self.request('api/starter', {'values': REQUEST['values']})
+        self.assertEqual(status, 200)
+        self.assertEqual(design['parts']['R1']['value'], '4700')
+        self.assertEqual(self.request('api/starter', {'values': {}, 'path': '/'})[0], 400)
+        self.assertEqual(self.request('api/starter', {'values': {'width_mm': 0}})[0], 400)
+        design['board']['width_mm'] = 36
+        raw = json.dumps(design, indent=2)
+        request = dict(mode='design', name='My filter', design=raw)
+        with patch.object(studio_job, 'run_worker', self.fake):
+            status, job, _ = self.request('api/jobs', request)
+            self.assertEqual(status, 202, job)
+            self.workspace.current.thread.join(3)
+        reopened = self.request('api/jobs/' + job['id'])[1]
+        self.assertEqual(reopened['design'], raw)
+        self.assertEqual(reopened['state'], 'complete')
+        with patch.object(studio_job, 'run_worker', side_effect=AssertionError('unexpected worker')):
+            for invalid in ('[]', '', raw + ' ' * 131072, '{"assembly":"hand","assembly":"hand"}',
+                            json.dumps(dict(design, assembly='supplier')),
+                            json.dumps(dict(design, name='../../outside'))):
+                self.assertEqual(self.request('api/jobs', dict(request, design=invalid))[0], 400)
+            self.assertEqual(self.request('api/jobs', dict(REQUEST, design=raw))[0], 400)
+            self.assertEqual(self.request('api/jobs', dict(request, requirements='also this'))[0], 400)
+
     def test_build_reopen_and_changed_download(self):
         job = self.start_job()
         self.assertEqual(job['state'], 'complete', job)
@@ -191,6 +215,30 @@ class StudioCase(unittest.TestCase):
                 studio_job.build(self.root, inputs, author=studio_job.DEFAULT_AUTHOR, on_inspect=self.fail)
         self.assertEqual(model.call_count, 1)
         self.assertEqual(model.call_args.kwargs['author'], studio_job.DEFAULT_AUTHOR)
+
+    def test_unresolved_brief_projects_a_checked_draft_without_fabrication(self):
+        from agent_ee.studio_intent import starter_design
+        attempt = self.root / 'generation/attempt-001'
+        run = attempt / 'build'
+        run.mkdir(parents=True)
+        write_json(attempt / 'statement.json', starter_design({}))
+        quote = 'Use four copper layers'
+        write_json(attempt / 'provenance.json', dict(trace=[dict(field='intent', quote=quote)], untraced=[],
+                                                    agent_selected=['Hand assembly']))
+        write_json(run / 'build-report.json', dict(accepted=True, status='accepted', completed=[{'stage': 'schematic'}]))
+        (self.root / 'downloads').mkdir()
+        (self.root / 'downloads/kicad-project.zip').write_bytes(b'zip')
+        draft = dict(files=[dict(file='kicad-project.zip', bytes=3, group='project')], views={})
+        with patch.object(studio_job.design_generate, 'generate', return_value={
+                'status': 'accepted', 'accepted': True, 'selected_attempt': 1}), \
+                patch('agent_ee.studio_outputs.collect_outputs', return_value=draft) as exporter:
+            result = studio_job.build(self.root, dict(mode='prose', requirements=quote),
+                                      author=studio_job.DEFAULT_AUTHOR, on_inspect=self.fail)
+        exporter.assert_called_once_with(run, self.root / 'downloads', allow_fabrication=False)
+        self.assertIn('unresolved', result['error'])
+        self.assertTrue(result['output']['intent']['requirements'][0]['unresolved'])
+        self.assertCountEqual([item['file'] for item in result['output']['files']],
+                              ['kicad-project.zip', 'design.json', 'requirements.txt', 'intent.json'])
 
     def test_selected_subscription_and_standalone_executable(self):
         with patch.dict(os.environ, {'CODEX_HOME': str(self.root)}, clear=True), patch.object(Path, 'home', return_value=self.root):

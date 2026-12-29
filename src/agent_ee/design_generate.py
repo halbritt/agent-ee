@@ -321,6 +321,60 @@ def trace_problems(response, statement, requirements):
     return problems
 
 
+_LAYERS = re.compile(
+    r'\b(?P<count>\d{1,2}|single|one|two|three|four|five|six|eight|ten|twelve)'
+    r'[\s-]+(?:copper[\s-]+)?layers?\b', re.I)
+_LAYER_WORDS = dict(single=1, one=1, two=2, three=3, four=4, five=5, six=6, eight=8, ten=10, twelve=12)
+_THICKNESS = re.compile(
+    r'\b(?:board|pcb)\s+thickness(?:\s+(?:of|must be|is))?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*mm\b', re.I)
+_OUTLINE = re.compile(
+    r'\b(?:board|pcb)(?:\s+(?:outline|size|dimensions))?(?:\s+(?:of|must be|is))?\s*[:=]?\s*'
+    r'(\d+(?:\.\d+)?)\s*(?:mm\s*)?[x×]\s*(\d+(?:\.\d+)?)\s*mm\b', re.I)
+
+
+def _board_conflicts(text, board):
+    """Compare explicit layer counts and fixed metric board specifications.
+
+    Only unambiguous declarations get exact comparisons. General prose, including
+    optional features and ranges, still needs a person to check the design.
+    """
+    for match in _LAYERS.finditer(text):
+        word = match['count'].lower()
+        count = _LAYER_WORDS[word] if word in _LAYER_WORDS else int(word)
+        if count != board['copper_layers']:
+            yield f'Check “{match[0]}” against the design with {board["copper_layers"]} copper layers.'
+    for match in _THICKNESS.finditer(text):
+        if float(match[1]) != board['thickness_mm']:
+            yield f'Check “{match[0]}” against the {board["thickness_mm"]:g} mm board thickness.'
+    for match in _OUTLINE.finditer(text):
+        actual = board['width_mm'], board['height_mm']
+        if (float(match[1]), float(match[2])) != actual:
+            yield f'Check “{match[0]}” against the {actual[0]:g} × {actual[1]:g} mm outline.'
+
+
+def brief_coverage(requirements, statement, response):
+    """Map required prose items to design fields and identify remaining gaps."""
+    items = requirement_items(requirements)
+    whole = normalize(requirements)
+    required = {i: dict(text=text, fields=[], unresolved=list(_board_conflicts(text, statement['board'])))
+                for i, (text, needed) in enumerate(items) if needed}
+    for key in ('trace', 'untraced'):
+        for row in response[key]:
+            problem, indices = quote_items(row['quote'], items, whole, key, row.get('item'))
+            if problem:
+                raise ValueError(problem)
+            for i in indices:
+                if key == 'trace':
+                    if row['field'] not in required[i]['fields']:
+                        required[i]['fields'].append(row['field'])
+                else:
+                    required[i]['unresolved'].append(row['reason'])
+    for row in required.values():
+        if not row['fields'] and not row['unresolved']:
+            row['unresolved'].append('Missing design field.')
+    return dict(requirements=list(required.values()), choices=response['agent_selected'])
+
+
 def trace_field_exists(statement, path):
     """A path through the statement's objects and lists; never a position inside a string."""
     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*(?:\[\d+\]|\.[A-Za-z_][A-Za-z0-9_-]*)*', path):
@@ -1041,12 +1095,14 @@ def _generate(requirements_path, out, options, identity=None):
                             report['status'] = 'review_incomplete'
                             break
                         raise PhaseFailure('review', review_reason(row['review_findings'], reviewed, attempt, record), record)
-                partial = response['status'] == 'unsupported' or any(
+                coverage = brief_coverage(requirements, current, response)
+                gaps = [reason for item in coverage['requirements'] for reason in item['unresolved']]
+                partial = bool(gaps) or response['status'] == 'unsupported' or any(
                     item['status'] == 'unsupported' for item in response['untraced'])
                 row['status'] = 'accepted_partial' if partial else 'accepted'
                 if partial:
-                    row['reason'] = ('File release passed for the expressible subset; unsupported requirement items remain. '
-                                     + (response['reason'] if response['status'] == 'unsupported' else '')).strip()
+                    row['reason'] = ('File release passed for the expressible subset. Unresolved requirements remain. '
+                                     + (response['reason'] if response['status'] == 'unsupported' else ' '.join(gaps))).strip()
                 report.update(status=row['status'], accepted=not partial, selected_attempt=number)
                 report['claims'].update(file_release=True, engineering_review=row['engineering_review'])
                 if row.get('outline_utilisation', {}).get('status') in ('measured_proxy', 'partial_proxy'):

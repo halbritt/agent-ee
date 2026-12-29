@@ -278,6 +278,25 @@ class GenerateTests(ScriptedLoop):
                 self.assertEqual(row['untraced_requirements'], response['untraced'])
                 self.assertIsNone(row['attempts_to_accepted'])
 
+    def test_required_item_marked_inapplicable_keeps_build_partial(self):
+        response = self.partial_response()
+        response['untraced'][0]['status'] = 'not_applicable'
+        self.responses = [response]
+        report = loop.generate(self.requirements, self.root / 'run', max_attempts=1, context_root=ROOT)
+        self.assertFalse(report['accepted'])
+        self.assertEqual(report['status'], 'accepted_partial')
+        self.assertIn('Synthetic capability gap', report['attempts'][0]['reason'])
+
+    def test_explicit_physical_conflicts_remain_visible_even_with_a_trace_quote(self):
+        board = self.statement['board']
+        for item in ('Use a four-layer board', 'We require 6 copper layers', 'PCB thickness must be 1.6 mm',
+                     'Board size 8 x 7 mm'):
+            response = dict(trace=[dict(quote=item, field='intent')], untraced=[], agent_selected=['Parts'])
+            coverage = loop.brief_coverage(item, self.statement, response)
+            self.assertTrue(coverage['requirements'][0]['unresolved'], item)
+        text = f"Board size {board['width_mm']} × {board['height_mm']} mm with two layers."
+        self.assertEqual(list(loop._board_conflicts(text, board)), [])
+
     def test_untraced_items_survive_unsupported_empty_statement_and_invalid_statement(self):
         for mode in ('unsupported', 'invalid'):
             response = self.partial_response('unsupported' if mode == 'unsupported' else 'ready')

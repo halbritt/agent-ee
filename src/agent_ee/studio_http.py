@@ -70,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError('Invalid request length.')
         length = int(lengths[0])
         if not 0 < length <= LIMIT:
-            raise ValueError('Request size must be between 1 and 262144 bytes.')
+            raise ValueError(f'Request size must be between 1 and {LIMIT} bytes.')
         data = self.rfile.read(length)
         if len(data) != length:
             raise ValueError('Incomplete request.')
@@ -134,6 +134,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, (ASSETS / 'index.html').read_bytes(), 'text/html; charset=utf-8')
             if route == 'api/config':
                 return self._reply(200, space.config())
+        elif route == 'api/starter':
+            from .studio_intent import starter_design
+            body = self._body()
+            if not isinstance(body, dict) or set(body) != {'values'}:
+                raise ValueError('Send only the starter values.')
+            return self._reply(200, starter_design(body['values']))
         elif route == 'api/jobs':
             return self._project(space.submit(self._body()), 202)
         match = re.fullmatch(r'api/jobs/([a-f0-9]{32})(?:/(cancel|files/[^/]+))?', route)

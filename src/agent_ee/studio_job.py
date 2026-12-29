@@ -34,9 +34,9 @@ FILE_NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,159}\Z')
 
 def validate_request(data, *, prose):
     """Normalize just the editable intent, never a path or any host policy."""
-    from .studio_intent import validate_starter
+    from .studio_intent import parse_local, validate_starter
 
-    if not isinstance(data, dict) or set(data) - {'name', 'mode', 'values', 'requirements'}:
+    if not isinstance(data, dict) or set(data) - {'name', 'mode', 'values', 'requirements', 'design'}:
         raise ValueError('Use a project name, mode and design inputs.')
     name = data.get('name')
     if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 80:
@@ -44,6 +44,13 @@ def validate_request(data, *, prose):
     mode = data.get('mode')
     values = data.get('values', {})
     requirements = data.get('requirements', '')
+    if mode == 'design':
+        if values != {} or requirements != '':
+            raise ValueError('Use one design input at a time.')
+        parse_local(data.get('design'))
+        return dict(name=name.strip(), mode=mode, design=data['design'])
+    if 'design' in data:
+        raise ValueError('Open Design JSON to edit a local statement.')
     if mode == 'starter':
         if requirements != '':
             raise ValueError('Choose the brief editor to build from text.')
@@ -58,7 +65,7 @@ def validate_request(data, *, prose):
         if not any(item for _, item in design_generate.requirement_items(requirements)):
             raise ValueError('Describe at least one requirement outside a heading.')
     else:
-        raise ValueError('Choose a starter or a design brief.')
+        raise ValueError('Choose a starter, a design brief or a local JSON design.')
     return dict(name=name.strip(), mode=mode, values=values, requirements=requirements)
 
 
@@ -71,11 +78,21 @@ def _generation_error(report):
     return str(reason or last.get('reason') or f"Generation stopped ({report['status']}).")
 
 
-def _artifacts(root, run, accepted):
+def _artifacts(root, run, accepted, intent=None):
     from .studio_outputs import collect_outputs
 
     folder = root / 'downloads'
-    output = collect_outputs(run, folder)
+    output = collect_outputs(run, folder, allow_fabrication=accepted)
+    sources = [('design.json', 'Design statement', root / 'design.json')]
+    if intent is not None:
+        output['intent'] = intent
+        write_json(root / 'intent.json', intent)
+        sources += [('requirements.txt', 'Original brief', root / 'requirements.md'),
+                    ('intent.json', 'Requirements and choices', root / 'intent.json')]
+    for name, label, source in sources:
+        target = folder / name
+        target.write_bytes(source.read_bytes())
+        output['files'].append(dict(file=name, label=label, group='project', bytes=target.stat().st_size))
     files = {}
     for item in output['files']:
         name = item['file']
@@ -96,19 +113,47 @@ def _artifacts(root, run, accepted):
     return output
 
 
+def _brief(root, requirements, author):
+    """Select only the current attempt, keeping partial work available as a draft."""
+    brief = root / 'requirements.md'
+    brief.write_text(requirements, encoding='utf-8')
+    generated = design_generate.generate(brief, root / 'generation', author=author)
+    if generated['status'] == 'interrupted':
+        raise KeyboardInterrupt
+    complete = generated['accepted'] is True and generated['status'] == 'accepted'
+    reason = None if complete else _generation_error(generated)
+    last = (generated.get('attempts') or [{}])[-1]
+    number = generated.get('selected_attempt') or last.get('number')
+    if not number:
+        raise ValueError(reason or 'No design attempt was selected.')
+    attempt = root / 'generation' / f'attempt-{number:03}'
+    run = attempt / 'build'
+    if not (run / 'build-report.json').is_file():
+        raise ValueError(reason or 'The generator did not produce a build report.')
+    statement = read_json(attempt / 'statement.json')
+    intent = design_generate.brief_coverage(requirements, statement, read_json(attempt / 'provenance.json'))
+    if not reason and any(row['unresolved'] for row in intent['requirements']):
+        reason = 'Some brief requirements remain unresolved. Review the draft and design choices.'
+    write_json(root / 'design.json', statement)
+    return run, intent, reason
+
+
 def build(root, inputs, *, author, on_inspect):
     """A fresh directory per design. A partial generation is never a released board."""
     root = Path(root).resolve()
+    intent = reason = None
     if inputs['mode'] == 'prose':
         if not author:
             raise ValueError('Prose generation requires explicit subscription access.')
-        requirements = root / 'requirements.md'
-        requirements.write_text(inputs['requirements'], encoding='utf-8')
-        generated = design_generate.generate(requirements, root / 'generation', author=author)
-        if generated['accepted'] is not True or generated['status'] != 'accepted':
-            raise ValueError(_generation_error(generated))
-        run = root / 'generation' / f"attempt-{generated['selected_attempt']:03}" / 'build'
+        run, intent, reason = _brief(root, inputs['requirements'], author)
         report = read_json(run / 'build-report.json')
+    elif inputs['mode'] == 'design':
+        from .studio_intent import parse_local, prepare_local
+        statement = parse_local(inputs['design'])
+        write_json(root / 'design.json', statement)
+        plan = prepare_local(statement, root / 'bundle')
+        run = root / 'build'
+        report = build_workflow.run(plan, run)
     else:
         from .studio_intent import prepare_starter, starter_design
         write_json(root / 'design.json', starter_design(inputs['values']))
@@ -117,18 +162,18 @@ def build(root, inputs, *, author, on_inspect):
         report = build_workflow.run(plan, run)
     if report.get('status') == 'interrupted':
         raise KeyboardInterrupt
-    accepted = report.get('accepted') is True and report.get('status') == 'accepted'
+    accepted = not reason and report.get('accepted') is True and report.get('status') == 'accepted'
     if not accepted:
-        reason = report.get('reason') or 'The board did not pass its required checks.'
+        reason = reason or report.get('reason') or 'The board did not pass its required checks.'
         if any(row['stage'] == 'schematic' for row in report.get('completed', [])):
             # An incomplete board can still show where work stopped, never a fab ZIP.
             try:
-                return dict(error=reason, output=_artifacts(root, run, False))
+                return dict(error=reason, output=_artifacts(root, run, False, intent))
             except (ValueError, OSError, KeyError) as exc:
                 reason += f' Draft preview unavailable ({exc}).'
         raise ValueError(reason)
     on_inspect()
-    return dict(output=_artifacts(root, run, True))
+    return dict(output=_artifacts(root, run, True, intent))
 
 
 def worker(root, request, author):

@@ -134,10 +134,30 @@ def starter_design(values: dict) -> dict:
 
 def prepare_starter(values: dict, out: Path, *, kicad_root=Path("/usr/share/kicad")) -> Path:
     """Make a complete local design bundle without a model call or supplier request."""
+    return prepare_local(starter_design(values), out, kicad_root=kicad_root)
+
+
+def parse_local(source: str) -> dict:
+    """Only the offline hand-assembly profile is available in Studio's JSON editor."""
+    from .catalog import strict_json
+    from .design import validate
+
+    if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 131072:
+        raise ValueError("Enter a design JSON document up to 128 KiB.")
+    design = strict_json(source)
+    if not isinstance(design, dict) or design.get("assembly") != "hand":
+        raise ValueError('For local builds set "assembly": "hand" and omit supplier fields.')
+    validate(design)
+    return design
+
+
+def prepare_local(design: dict, out: Path, *, kicad_root=Path("/usr/share/kicad")) -> Path:
+    """Resolve stock library references and compile the local statement."""
     from .design_capture import capture_design
     from .design_compile import compile_design
 
-    design = starter_design(values)
+    if design.get("assembly") != "hand":
+        raise ValueError('Local builds require hand assembly.')
     out = Path(out)
     if out.exists() or out.is_symlink():
         raise FileExistsError(f"{out}: choose a new bundle directory")
