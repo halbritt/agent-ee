@@ -46,13 +46,17 @@ def build_router(cache, offline=False):
     print(f'Installed {output} (SHA-256 {placement.sha(output)})', flush=True)
 
 
+def default_cache():
+    key = hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:12]
+    return Path.home() / '.cache/agent-ee' / key
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--offline', action='store_true', help='use only the existing Cargo cache')
     parser.add_argument('--target-dir', type=Path, help='Cargo cache for this checkout')
     args = parser.parse_args()
-    key = hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:12]
-    cache = (args.target_dir or Path.home() / '.cache/agent-ee' / key).resolve()
+    cache = (args.target_dir or default_cache()).resolve()
     build_router(cache / 'router', args.offline)
     if not args.offline:
         placement.fetch(ROOT)

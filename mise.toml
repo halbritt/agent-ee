@@ -92,6 +92,10 @@ exec mise run host:exec -- --timeout "${HOST_TEST_TIMEOUT:-60m}" -- env AGENT_EE
 description = "Build the bundled Rust router and placement engine locally (use --offline for a populated Cargo cache)"
 run = "mise run host:exec -- --timeout 45m --weight 1 -- /usr/bin/python3 scripts/build_native.py"
 
+[tasks."package:linux"]
+description = "Pack a Linux Studio tarball after build:native"
+run = "mise run host:exec -- --timeout 30m --weight 1 -- /usr/bin/python3 scripts/package_release.py"
+
 [tasks."test:router"]
 description = "Run the integrated Rust router's own tests against its locked dependencies"
 run = """sh -eu -c '

@@ -1,0 +1,87 @@
+# agent-ee Studio for Linux
+
+Design a small two-layer board in your browser, open the result in KiCad and inspect the files for fabrication. The first build works offline with installed KiCad libraries. The optional brief editor uses a signed-in Codex subscription.
+
+## Start Studio
+
+Use the **Linux x86-64** bundle from [the Studio prerelease](https://github.com/halbritt/agent-ee/releases/tag/v0.2.0-rc.1). Download the tarball and `SHA256SUMS` into the same directory. The bundle includes the placement engine and kicad-route. It uses your installed electronics tools.
+
+On a Linux system with KiCad **10** packages available, install the following dependencies. On Ubuntu the package names are
+
+```sh
+sudo apt install kicad kicad-symbols kicad-footprints kicad-packages3d \
+    python3-numpy python3-scipy ngspice bubblewrap poppler-utils
+kicad-cli version
+/usr/bin/python3 -c 'import pcbnew, numpy, scipy; print(pcbnew.GetBuildVersion())'
+```
+
+Both KiCad versions must start with `10.`. The system Python must be 3.12 or newer. The local KiCad libraries live in `/usr/share/kicad`. On distributions where the CLI and Python bindings are separate packages, install both. The native checks use unprivileged user namespaces with Bubblewrap. A sandbox failure stops the build. Check the **Toolchain** panel for missing dependencies.
+
+```sh
+sha256sum --check SHA256SUMS
+tar -xzf agent-ee-0.2.0rc1-linux-x86_64.tar.gz
+cd agent-ee-0.2.0rc1-linux-x86_64
+./studio
+```
+
+Leave the terminal open. If the browser does not open, copy the private loopback link from the terminal. It changes each time you start Studio. Press Ctrl+C to stop the server. There is no separate frontend build, router checkout, account or compiler required for the starter.
+
+## Make a board
+
+1. On **New board**, start with the RC low-pass filter. Keep the defaults for a 30 × 20 mm board with two headers, a 10 kΩ resistor and a 100 nF capacitor. Try other values or dimensions. The sketch shows the idea before placement.
+2. Select **Build board**. The local tools resolve parts, draw the schematic, place components, route copper, check the saved project and generate output files. A failed build shows where it stopped. If a schematic exists, inspect the draft and available diagnostics.
+3. Compare the schematic, copper layers and 3D views. Check that square pin 1 carries IN on J1 and OUT on J2. Pin 2 on each header is ground. The default ideal filter has a 1 ms time constant. Its response to a 1 V step should reach about 0.632 V after 1 ms and 0.993 V after 5 ms. The simulation assumes ideal components with no output load.
+4. Download **KiCad project**, extract the whole ZIP and open the `.kicad_pro` file. Keep its model and library folders beside it. Use **Builds** to return to a design or start another version.
+
+To build from a terminal, choose a new output directory each time.
+
+```sh
+./bin/agent-ee starter --out "$HOME/first-filter"
+./bin/agent-ee starter --out "$HOME/another-filter" \
+    --resistance-ohm 4700 --capacitance-nf 47 --width-mm 34 --height-mm 22
+```
+
+The `downloads/` directory contains the same project, previews and reports as Studio. Keep the enclosing directory for the design inputs, intermediate stages and logs. Builds opened through the browser live under `$XDG_DATA_HOME/agent-ee/studio` (normally `~/.local/share/agent-ee/studio`). Use `./studio --workspace DIR` to choose another location. Studio runs one build per workspace at a time.
+
+## Change the circuit
+
+**Design JSON** opens an editable `agent-ee.design/1` statement. Start from the current filter, paste a design or open a saved `design.json`. Supply the connections, witness checks, parts, footprints and physical requirements together. Use `"assembly": "hand"` for this local path. Keep the checks aligned with the circuit you intend to build. The [design format guide](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/design-compile.md) covers supported components and constraints. The compiler currently supports two copper layers and a 1.2 mm nominal board.
+
+**Prose generation** is off by default. To enable it, install the native Codex CLI, sign in with your ChatGPT subscription, then run
+
+```sh
+./studio --allow-prose
+```
+
+The brief goes to the selected subscription model. The author can inspect stock CAD and, for supplier designs, look up parts and download supplier data. Only submit text you want the provider to process. The subscription must support the model you select. Use `--author codex:MODEL:EFFORT` to choose another available Codex model. Authentication or quota errors stop generation. Studio never falls back to an API key. An example brief is
+
+> Design a two-layer, hand-assembled 3.3 V signal divider with a 10 kΩ upper resistor and a 10 kΩ lower resistor. Use two vertical 2-pin headers with signal on pin 1 and common ground on pin 2. Label the input and output. Use stock KiCad parts.
+
+Check the choices and requirement links. A quotation shows where an idea came from. It cannot establish whether the design fulfills the requirement. Studio withholds the manufacturing download for incomplete requests, including untraced required items. Explicit layer counts and some metric board specifications are compared to the design. Review everything else yourself, especially the electrical behavior, component limits and placement.
+
+## Read the outputs
+
+| File | What to do with it |
+| --- | --- |
+| `kicad-project.zip` | Extract and open in KiCad. A draft may contain unfinished work. |
+| `design.json` | Review or edit the exact design inputs. Prose projects also include the original brief and requirement mapping. |
+| `checks.txt`, `erc.json`, `drc.json` | Check the scope, native findings, model coverage, routing sizes and outstanding bench work. |
+| `schematic.pdf`, PNG views, `board.glb` | Inspect the geometry. If WebGL is unavailable use the static images. |
+| `response.csv` | Inspect the simulated transient when a design specifies an RC step test. |
+| `manufacturing.zip` | Collect the fabrication files and manifest for a checked build. |
+| `gerbers.zip` | Inspect the actual copper, mask, silkscreen, outline and drills in a Gerber viewer. |
+| `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |
+
+### Before ordering
+
+Read every warning and check the widths and drills against your net classes and manufacturer rules. For hand assembly the BOM gives values and footprints. Manufacturer and ordering fields are blank. Choose the exact parts, voltage and power ratings, tolerances and package variants. Check pin 1, mating orientation, enclosure clearance, the supplier's stackup and the plotted layers. The position file uses native KiCad placement angles. Confirm the assembler's convention before using it.
+
+Recheck the board if you edit the KiCad files. The exports and check results refer to the version that produced them. Neither software checks nor a rendering prove electrical correctness, physical fit, supplier acceptance or operation on a bench. Studio does not order boards.
+
+## More help
+
+- Run `./studio --no-browser` for the private URL or `./bin/agent-ee doctor --router-checkout "$PWD/crates/kicad-route"` for the native tool report.
+- Keep the extracted directory intact. Extract updates into a fresh directory and reopen the same workspace.
+- [Manual](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/README.md) · [Source and installation](https://github.com/halbritt/agent-ee/tree/v0.2.0-rc.1) · [Report an issue](https://github.com/halbritt/agent-ee/issues)
+
+Use `RELEASE.json` for the compiled versions and source revision. Read `LICENSE` for the MIT license and scope, `docs/third-party-origins.md` for upstream sources and `RUST-NOTICES.txt` for native dependency licenses.
