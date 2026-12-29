@@ -444,6 +444,8 @@ item to that item's number. {ITEM_RULE}
 These quotes establish text traceability, not proof of engineering correctness.
 Functional witnesses must independently specify intended pin roles; native parity alone
 cannot establish them. Put behavioral/performance claims and physical tests in bench.
+Trace each requested bench test to its bench entry. It remains pending on hardware.
+An untraced required item, including one marked not_applicable, gives a partial result.
 Declare electrical_roles with both differential_buses and offboard_controls lists.
 For differential_buses declare only RS-485/RS-422 buses that use this idle-bias
 rule, never CAN, LVDS or USB pairs. positive is the line intended to idle high;

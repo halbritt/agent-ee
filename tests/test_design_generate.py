@@ -1217,7 +1217,7 @@ class TraceTests(ScriptedLoop):
             self.assertEqual(self.problems(response), ['agent_selected: label the choices you made, separately from '
                                                        'requirement and datasheet facts'], selected)
 
-    def test_dropped_requirement_is_refused_then_recorded_as_untraced(self):
+    def test_dropped_requirement_is_refused_then_recorded_as_partial_when_untraced(self):
         dropped = self.response()
         dropped['trace'].pop()
         kept = copy.deepcopy(dropped)
@@ -1225,13 +1225,22 @@ class TraceTests(ScriptedLoop):
                                  reason='A bench activity after assembly.')]
         self.responses = [dropped, kept]
         report = self.generate(max_attempts=2)
-        self.assertTrue(report['accepted'])
+        self.assertFalse(report['accepted'])
+        self.assertEqual(report['status'], 'accepted_partial')
+        self.assertEqual(report['selected_attempt'], 2)
+        self.assertTrue(report['claims']['file_release'])
         self.assertEqual(report['attempts'][0]['refusal_classes'], ['requirements'])
         self.assertIn('item 2 ("Measure it on hardware.")', self.feedback(1))
         self.assertEqual(report['attempts'][1]['untraced'], kept['untraced'])
         provenance = self.saved('run/attempt-002/provenance.json')
         self.assertEqual(provenance['untraced'], kept['untraced'])
         self.assertEqual(provenance['authority'], AUTHORITY)
+
+    def test_traced_bench_requirement_allows_file_release_without_claiming_measurement(self):
+        self.responses = [self.response()]
+        report = self.generate(max_attempts=1)
+        self.assertTrue(report['accepted'])
+        self.assertFalse(report['claims']['physical_test'])
 
     def test_author_is_told_the_item_rule_in_prompt_and_schema(self):
         self.responses = [self.response()]
