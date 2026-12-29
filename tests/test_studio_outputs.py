@@ -155,6 +155,33 @@ class StudioOutputTests(unittest.TestCase):
         self.assertIn(dict(label='Open connections', value='1'), metrics)
         self.assertIn('2 issues', warnings[0])
 
+    def test_final_coverage_distinguishes_measured_placement_and_omitted_checks(self):
+        connector = dict(reference='J2', edge='east', measured=dict(inset_mm=3.1, distance_to_anchor_mm=0.02))
+        rows = [dict(kind='placement', outcome='pass', execution='ok',
+                     details=dict(criterion='connector-edge/1', connectors=[connector])),
+                dict(kind='rc_transient', outcome='pass', execution='ok', details={})]
+        coverage = list(studio_outputs._coverage(rows))
+        self.assertIn('Simulation — pass', coverage)
+        self.assertIn('Connector edges — pass', coverage)
+        self.assertIn('J2 — 3.1 mm inset from east, 0.02 mm from anchor', coverage)
+        self.assertIn('Topology rules — no dedicated final check', coverage)
+        self.assertIn('Keep-outs — no dedicated final check', coverage)
+
+    def test_retained_erc_coordinate_correction_is_preserved_in_studio(self):
+        coordinates = dict(status='trusted', scale=100, coordinate_units='mm')
+        row = dict(id='erc', kind='erc', execution='ok', outcome='pass', summary='One waived violation',
+                   details=dict(erc_coordinates=coordinates, violations=1))
+
+        def reports(stage, files, scope, out):
+            for kind in ('erc', 'drc'):
+                write_json(out / f'{kind}.json', dict(violations=[]))
+            return [row], [], None
+
+        with patch.object(studio_outputs, '_native_reports', side_effect=reports):
+            job = studio_outputs.collect_outputs(self.run, self.out)
+        self.assertEqual(job['erc_coordinates'], coordinates)
+        self.assertIn('scale factor of 100', (self.out / 'checks.txt').read_text())
+
     def test_missing_or_stale_native_report_refuses_publication(self):
         stage, files, checks = self._package()
         review = stage.directory / 'review'

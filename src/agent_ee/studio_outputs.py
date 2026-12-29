@@ -75,6 +75,12 @@ def _manufacturing(run, report, stage, scope, files, rows, out):
                      supplier_code=row['LCSC Part #']) for row in csv.DictReader(stream)]
 
 
+def _final_check(rows, kind):
+    """A projected DRC can exclude opens from grading. Always use the last full check."""
+    return next((row for row in reversed(rows)
+                 if row['kind'] == kind and not row['details'].get('projection')), None)
+
+
 def _native_reports(stage, files, scope, out):
     """Show all native issues, including waived and advisory issues."""
     if stage.name != 'package':
@@ -87,9 +93,7 @@ def _native_reports(stage, files, scope, out):
             raise ValueError(f'Final checks refer to a different {name}')
     rows = result['checks']
     for kind in ('erc', 'drc'):
-        # A projected DRC can exclude opens from grading. Always use the last full check.
-        check = next((row for row in reversed(rows) if row['kind'] == kind
-                      and not row.get('details', {}).get('projection')), None)
+        check = _final_check(rows, kind)
         if check is None or check['execution'] != 'ok':
             raise ValueError(f'Missing final {kind.upper()}')
         name = f'work/{check["id"]}/{kind}.json'
@@ -122,14 +126,14 @@ def _response(path, details, output_net, out):
         raise ValueError('Unexpected transient simulation dimensions')
     trace = memoryview(data)[offset:].cast('d')
     samples = []
-    previous = -1
+    previous = -math.inf
     with (out / 'response.csv').open('w', encoding='ascii', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(('time_ms', 'output_v'))
         for i in range(points):
             start = i * len(names)
             time_ms, volts = trace[start] * 1000, trace[start + index]
-            if not math.isfinite(time_ms) or not math.isfinite(volts) or time_ms <= previous:
+            if not math.isfinite(time_ms) or not math.isfinite(volts) or time_ms < 0 or time_ms <= previous:
                 raise ValueError('Invalid transient sample or time axis')
             previous = time_ms
             writer.writerow((time_ms, volts))
@@ -146,8 +150,9 @@ def _state(rows):
         return 'fail'
     if not rows or any(row['outcome'] not in ('pass', 'info') for row in rows):
         return 'unknown'
-    if any(any(item.get('exceeded', True) for item in row.get('details', {}).get('advisories', []))
-           for row in rows):
+    if any(row['details'].get('warnings') or any(
+            not isinstance(item, dict) or item.get('exceeded', True)
+            for item in row['details'].get('advisories', [])) for row in rows):
         return 'warning'
     return 'pass' if all(row['outcome'] == 'pass' for row in rows) else 'unknown'
 
@@ -170,7 +175,7 @@ def _summary(rows, facts, accepted):
         metric('Track length', f'{route["length_mm"]:.2f} mm')
         metric('Vias', route['vias'])
     for kind, label in (('erc', 'Electrical rules'), ('drc', 'Board rules')):
-        row = next((r for r in reversed(rows) if r['kind'] == kind and not r['details'].get('projection')), None)
+        row = _final_check(rows, kind)
         if not row:
             check(label, 'unknown', f'No final {kind.upper()} report')
             continue
@@ -215,6 +220,35 @@ def _summary(rows, facts, accepted):
     return checks, metrics, warnings
 
 
+def _coverage(rows):
+    """Separate unmeasured checks from successful requirements on the final board."""
+    for label, kinds in (
+            ('Netlist parity', {'netlist_parity'}), ('Topology rules', {'topology_rules'}),
+            ('Simulation', {'active_spice', 'rc_transient'}), ('Group constraints', {'placement-groups/1'}),
+            ('Connector edges', {'connector-edge/1'}), ('Keep-outs', {'footprint-keepout/1', 'keepouts/1'}),
+            ('Pad distances', {'electrical-locality/1'}), ('Decoupling loops', {'decoupling_loops'})):
+        matched = [row for row in rows if row['kind'] in kinds or row['details'].get('criterion') in kinds]
+        yield f'{label} — ' + (_state(matched) if matched else 'no dedicated final check')
+    observations = []
+    for row in rows:
+        details = row['details']
+        if details.get('criterion') == 'connector-edge/1':
+            for connector in details['connectors']:
+                measured = connector['measured']
+                if 'inset_mm' in measured:
+                    observations.append(f'{connector["reference"]} — {measured["inset_mm"]:g} mm inset from '
+                                        f'{connector["edge"]}, {measured["distance_to_anchor_mm"]:g} mm from anchor')
+        if details.get('criterion') == 'electrical-locality/1':
+            for pair in details['measured']:
+                observations.append(f'{pair["obligation"]} ({" to ".join(pair["refs"])}) — '
+                                    f'{pair["distance_mm"]:.3f} mm between pad centres')
+        if row['kind'] == 'decoupling_loops':
+            for loop in details['records']:
+                if loop.get('loop_length_mm') is not None:
+                    observations.append(f'{loop["id"]} — {loop["loop_length_mm"]:.3f} mm loop')
+    yield from dict.fromkeys(observations)
+
+
 def _report(job, stage, report, rows, limitations, facts, versions):
     lines = ['KiCad project inspection', f'Saved build stage — {stage.name}',
              f'Build KiCad version — {report["inputs"]["runtime"].get("kicad_version", "unavailable")}']
@@ -223,6 +257,7 @@ def _report(job, stage, report, rows, limitations, facts, versions):
     lines.extend(f'{row["label"]} — {row["value"]}' for row in job['metrics'])
     lines += ['', 'Final software checks']
     lines.extend(f'{row["label"]} ({row["state"]}) — {row["detail"]}' for row in job['checks'])
+    lines += ['', 'Electrical and placement coverage', *_coverage(rows)]
     if facts:
         lines += ['', 'Farthest member from the group anchor on saved footprint origins']
         if not facts['grouping']:
@@ -254,9 +289,15 @@ def _report(job, stage, report, rows, limitations, facts, versions):
             lines.append(f'{row["id"]} ({row["kind"]}, {row["outcome"]}) — {row["summary"]}')
             ignored = row.get('details', {}).get('ignored_checks')
             if ignored:
-                lines.append('  Ignored by KiCad — ' + ', '.join(ignored))
+                lines.append('  Ignored by KiCad — ' + ', '.join(map(str, ignored)))
         lines += ['', 'The ERC and DRC JSON files list all native findings and locations.']
-    lines += ['', 'Coverage limits', *limitations]
+    if coordinates := job.get('erc_coordinates'):
+        if coordinates.get('status') == 'trusted':
+            lines.append(f'ERC item positions in erc.json use a scale factor of {coordinates["scale"]} for mm.')
+        else:
+            lines.append('Do not use raw ERC coordinates. ' + coordinates.get('reason', 'Unverified scale.'))
+    if limitations:
+        lines += ['', 'Coverage limits', *limitations]
     return '\n'.join(lines) + '\n'
 
 
@@ -285,6 +326,9 @@ def _collect(run, scratch, out):
                assembly=assembly, bom=released)
     if response:
         job['response'] = response
+    erc = _final_check(rows, 'erc')
+    if erc and 'erc_coordinates' in erc['details']:
+        job['erc_coordinates'] = erc['details']['erc_coordinates']
     if facts:
         counts = facts['model_counts']
         job['models'] = dict(total=counts['footprints'], present=counts['footprints_fully_resolved'])
