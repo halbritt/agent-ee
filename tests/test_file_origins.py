@@ -176,14 +176,13 @@ class RepositoryInventoryTests(unittest.TestCase):
         for item in self.files.values():
             if item['permission_status'] == PROPOSED:
                 self.assertLessEqual(set(item['origins']), origins.OWNED, item['path'])
-        # 2026-10-22 MIT decision (AE, AE-RUN, T1, T2), the 2026-10-18 fixture decision (T16) and the
-        # 2026-10-22 KICAD-HAPPY-219 publication decision (AGENTEE-219 Plane comment
-        # 91bc4b33-e29a-480c-9f8f-2a4599f6d3a7, owner-relayed); nothing else. KICAD-HAPPY-219 is confirmed
-        # under its upstream MIT license (license_basis upstream), never under agent-ee's MIT grant.
+        # Keep the MIT grant unchanged. The December Studio release includes
+        # the runtime dependencies under their own upstream notices.
+        studio = {'T14', 'KRT-515', 'KICAD-ROUTE-IMPEDANCE', 'KICAD-ROUTE-NATIVE'}
         confirmed = {key for key, value in REAL['origins'].items() if value['permission_status'] == CONFIRMED}
-        self.assertEqual(confirmed, {'AE', 'AE-RUN', 'T1', 'T2', 'T16', 'KICAD-HAPPY-219'})
+        self.assertEqual(confirmed, studio | {'AE', 'AE-RUN', 'T1', 'T2', 'T16', 'KICAD-HAPPY-219'})
         upstream = {key for key, value in REAL['origins'].items() if 'license_basis' in value}
-        self.assertEqual(upstream, {'KICAD-HAPPY-219'})
+        self.assertEqual(upstream, studio | {'KICAD-HAPPY-219'})
         for key, value in REAL['origins'].items():
             if key not in confirmed:
                 self.assertEqual(value['permission_status'], UNRESOLVED, key)
@@ -198,10 +197,21 @@ class RepositoryInventoryTests(unittest.TestCase):
                           if 'T16' in item['origins'] and item['permission_status'] == CONFIRMED])
         # Files under an upstream-license confirmation report their own status, never owner-confirmed.
         vendored = {p for p, item in self.files.items() if item['permission_status'] == UPSTREAM_CONFIRMED}
-        self.assertEqual(vendored, {'fixtures/kicad-happy/ac4-false-positives/correction.patch',
-                                    'fixtures/kicad-happy/ac4-false-positives/correction-LICENSE.txt'})
-        for path in vendored:
-            self.assertEqual(self.files[path]['origins'], ['KICAD-HAPPY-219'], path)
+        paths = {
+            'KICAD-HAPPY-219': {'fixtures/kicad-happy/ac4-false-positives/correction.patch',
+                                'fixtures/kicad-happy/ac4-false-positives/correction-LICENSE.txt'},
+            'KRT-515': {'crates/placement-engine/src/job.rs', 'src/agent_ee/placement_job.py'},
+            'KICAD-ROUTE-IMPEDANCE': {'src/agent_ee/placement_impedance.py'},
+            'KICAD-ROUTE-NATIVE': {p for p in self.files if p.startswith('crates/kicad-route/')},
+            'T14': {p for p in self.files if p.startswith('src/agent_ee/viewer_assets/vendor/')},
+        }
+        self.assertEqual(vendored, set.union(*paths.values()))
+        for key, group in paths.items():
+            self.assertTrue(group, key)
+            for path in group:
+                self.assertIn(key, self.files[path]['origins'], path)
+        self.assertEqual(self.files['docs/research/krt-2026-10-24/d24a760/upstream.diff']['permission_status'],
+                         UNRESOLVED)
 
     def test_kicad_happy_publication_decision_is_recorded_as_a_verbatim_relay(self):
         # AGENTEE-219 Plane comment 91bc4b33-e29a-480c-9f8f-2a4599f6d3a7 (owner-relayed, agent-transcribed).

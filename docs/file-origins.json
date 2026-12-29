@@ -633,6 +633,16 @@
         "applies": "Inclusion in this distribution with the existing upstream notice. No separate license grant."
       }
     },
+    "KRT-DELTA": {
+      "name": "KiCadRoutingTools upstream documentation delta",
+      "upstream": {
+        "repository": "https://github.com/drandyhaas/KiCadRoutingTools",
+        "revision": "d24a760"
+      },
+      "upstream_license": "MIT, retained in docs/research/krt-2026-10-24/d24a760/upstream-LICENSE.",
+      "permission_status": "unresolved-owner-decision-required",
+      "owner_decision": "No publication decision for the archived research files. Excluded from the Studio distribution."
+    },
     "KRT-515": {
       "name": "KiCadRoutingTools placer mechanisms reimplemented in the Rust placement job",
       "description": "Transaction (touched/commit/rollback), bucketed spatial-query and seeded-restart semantics of the KRT placer (py_placer/placement/simple.py, simple_anneal.py, place_simple.py at tag v0.23.7), selected by AGENTEE-514 and reimplemented after source inspection in crates/placement-engine/src/job.rs (AGENTEE-515). Not a clean-room implementation. No upstream file is copied. Edge-seat selection and rectangular corner-aware edge identity from py_placer/placement/floorplan.py at 222bb144744c3ddd979674e528bf8647e9ced8d6 were adapted in placement_edges.py (retired in ed3dc851; consolidated into placement_job.py) and job.rs; no mating-face inference is claimed.",
@@ -2277,7 +2287,9 @@
     },
     {
       "paths": [
-        "src/agent_ee/fab_profile.py"
+        "src/agent_ee/fab_profile.py",
+        "src/agent_ee/studio_render.py",
+        "tests/test_studio_render.py"
       ],
       "kind": "owned-source",
       "origins": [
@@ -3686,7 +3698,7 @@
       ],
       "kind": "third-party-document",
       "origins": [
-        "KRT-515"
+        "KRT-DELTA"
       ],
       "note": "Exact latest-main docs-only upstream delta d24a760, retained under the adjacent upstream MIT notice. Research source evidence only, not executable parity."
     },
