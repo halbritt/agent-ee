@@ -212,6 +212,11 @@ def _summary(rows, facts, accepted):
     if facts:
         route = facts['routing']
         metric('Board size', f'{facts["width_mm"]:g} × {facts["height_mm"]:g} mm')
+        if facts.get('thickness_mm') is not None:
+            metric('Nominal thickness', f'{facts["thickness_mm"]:g} mm')
+        else:
+            metric('Nominal thickness', 'Unconfirmed')
+            warnings.append('Could not confirm the saved board thickness. Check the stackup in KiCad before ordering.')
         metric('Copper layers', facts['layers'])
         metric('Footprints', facts['footprints'])
         metric('Track length', f'{route["length_mm"]:.2f} mm')

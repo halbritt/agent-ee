@@ -10,8 +10,59 @@ from .storage import digest, read_json, write_json
 NM = 1_000_000
 
 
+def _thickness_mm(board, path):
+    # pcbnew supplies a default even when the saved board has no thickness.
+    stored, _ = geometry_probe.saved_thickness(path)
+    native = board.GetDesignSettings().GetBoardThickness()
+    return native / NM if native > 0 and native == stored else None
+
+
+def _pos(point):
+    return [point.x / NM, point.y / NM]
+
+
+def _rings(poly):
+    """Native board coordinates, including inner contours for even-odd fills."""
+    def ring(chain):
+        return [_pos(chain.CPoint(i)) for i in range(chain.PointCount())]
+
+    rings = []
+    for index in range(poly.OutlineCount()):
+        rings.append(ring(poly.Outline(index)))
+        rings.extend(ring(poly.Hole(index, hole)) for hole in range(poly.HoleCount(index)))
+    return rings
+
+
+def _pad_geometry(pad, mounted, pcbnew):
+    """Keep center markers usable even if a layer or slot cannot be polygonized."""
+    def contours(layer=None):
+        try:
+            if layer is None:
+                if not pad.HasHole():
+                    return []
+                poly = pcbnew.SHAPE_POLY_SET()
+                if not pad.TransformHoleToPolygon(poly, 0, 1000):
+                    return []
+            else:
+                poly = pad.GetEffectivePolygon(layer)
+            rings = _rings(poly)
+            return rings if all(len(ring) >= 3 for ring in rings) else []
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return []
+
+    geometry = {}
+    outlines = {name: rings for layer, name in mounted.items() if (rings := contours(layer))}
+    if outlines:
+        geometry['outlines'] = outlines
+    # Drill voids also cross tracks ending on the pad. Draw them separately
+    # after the copper so an incoming track cannot obscure a slot.
+    if holes := contours():
+        geometry['holes'] = holes
+    return geometry
+
+
 def _net_map(board, outline, pcbnew):
-    """Net inspector on saved centerlines. Only layer plots show actual pad and pour shapes."""
+    """Net inspector on saved pad shapes and track centerlines. Pours appear in the plots."""
     from .rf_geometry import arc_polyline
 
     layers = list(board.GetEnabledLayers().CuStack())
@@ -21,33 +72,24 @@ def _net_map(board, outline, pcbnew):
         name = item.GetNetname()
         return nets.setdefault(name, dict(name=name, pads=[], tracks=[], vias=[], length_mm=0.0))
 
-    def pos(point):
-        return [point.x / NM, point.y / NM]
-
-    def ring(chain):
-        return [pos(chain.CPoint(i)) for i in range(chain.PointCount())]
-
-    rings = []
-    for index in range(outline.OutlineCount()):
-        rings.append(ring(outline.Outline(index)))
-        rings.extend(ring(outline.Hole(index, hole)) for hole in range(outline.HoleCount(index)))
-
     for fp in board.GetFootprints():
         for pad in fp.Pads():
             if pad.GetAttribute() == pcbnew.PAD_ATTRIB_NPTH:
                 continue
-            mounted = [board.GetLayerName(layer) for layer in layers if pad.IsOnLayer(layer) and pad.FlashLayer(layer)]
+            mounted = {layer: board.GetLayerName(layer) for layer in layers
+                       if pad.IsOnLayer(layer) and pad.FlashLayer(layer)}
             if not mounted:
                 continue
             drill = geometry_probe.pad_vec(pad, pad.GetDrillSize)
-            net(pad)['pads'].append(dict(ref=fp.GetReference(), number=pad.GetNumber(), at=pos(pad.GetPosition()),
-                                         layers=mounted, drill_mm=max(0, min(drill.x, drill.y)) / NM))
+            net(pad)['pads'].append(dict(ref=fp.GetReference(), number=pad.GetNumber(), at=_pos(pad.GetPosition()),
+                                         layers=list(mounted.values()), drill_mm=max(0, min(drill.x, drill.y)) / NM,
+                                         **_pad_geometry(pad, mounted, pcbnew)))
     for track in board.GetTracks():
         entry = net(track)
         if track.GetClass() == 'PCB_VIA':
             flashed = [layer for layer in layers if track.FlashLayer(layer)]
             sizes = [track.GetWidth(layer) for layer in flashed or [pcbnew.PADSTACK.ALL_LAYERS]]
-            entry['vias'].append(dict(at=pos(track.GetPosition()), layers=list(map(board.GetLayerName, flashed)),
+            entry['vias'].append(dict(at=_pos(track.GetPosition()), layers=list(map(board.GetLayerName, flashed)),
                                       diameter_mm=min(sizes) / NM, drill_mm=track.GetDrillValue() / NM))
             continue
         if track.GetClass() == 'PCB_ARC':
@@ -55,13 +97,13 @@ def _net_map(board, outline, pcbnew):
                                          (track.GetStart(), track.GetMid(), track.GetEnd())))
             points = [[round(x / NM, 6), round(y / NM, 6)] for x, y in points_nm]
         else:
-            points = [pos(track.GetStart()), pos(track.GetEnd())]
+            points = [_pos(track.GetStart()), _pos(track.GetEnd())]
         entry['tracks'].append(dict(layer=board.GetLayerName(track.GetLayer()), width_mm=track.GetWidth() / NM,
                                     points=points))
         entry['length_mm'] += track.GetLength() / NM
     box = outline.BBox()
     return dict(origin=[box.GetX() / NM, box.GetY() / NM], width_mm=box.GetWidth() / NM,
-                height_mm=box.GetHeight() / NM, outlines=rings, layers=list(map(board.GetLayerName, layers)),
+                height_mm=box.GetHeight() / NM, outlines=_rings(outline), layers=list(map(board.GetLayerName, layers)),
                 nets=[nets[name] for name in sorted(nets)])
 
 
@@ -130,6 +172,7 @@ def inspect(path, groups):
     models = models3d.inspect_models(path, dict(os.environ))
     result = dict(board_sha256=digest(path), pcbnew_version=pcbnew.Version(),
                   width_mm=box.GetWidth() / NM, height_mm=box.GetHeight() / NM,
+                  thickness_mm=_thickness_mm(board, path),
                   layers=board.GetCopperLayerCount(), footprints=len(footprints),
                   grouping=list(_group_spans(groups, footprints)), routing=_routing(board, pcbnew),
                   model_counts=models['summary'],
