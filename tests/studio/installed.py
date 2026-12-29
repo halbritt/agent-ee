@@ -100,6 +100,12 @@ def inspect(page, project, output):
         page.locator('#media[data-ready=true]').wait_for()
 
     page.locator('#media[data-ready=true]').wait_for()
+    summary, stages = page.locator('#progress summary'), page.locator('#stages')
+    expect(stages).to_be_visible()
+    summary.click()
+    expect(stages).to_be_hidden()
+    summary.click()
+    expect(stages).to_be_visible()
     for name in ('perspective', 'front', 'back', 'schematic', 'copper_front', 'copper_back'):
         view(name)
         assert page.locator('#scene img').evaluate('e => e.complete && e.naturalWidth > 100')
@@ -138,6 +144,11 @@ def inspect(page, project, output):
     shot('selected-net')
     page.locator('#net-reset').click()
     page.set_viewport_size({'width': 390, 'height': 844})
+    expect(stages).to_be_hidden()
+    summary.click()
+    expect(stages).to_be_visible()
+    summary.click()
+    expect(stages).to_be_hidden()
     shot('nets-phone')
     page.set_viewport_size({'width': 1440, 'height': 960})
     for tab in ('parts', 'signal', 'checks', 'inputs'):

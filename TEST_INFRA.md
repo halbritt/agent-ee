@@ -22,6 +22,9 @@ It leaves the project and screenshots inside the output directory. Pass
 `--open path/to/finished-starter` to inspect a saved run without rebuilding it.
 The check never enables a subscription.
 
+Run `node --test tests/studio/*.test.mjs` with a recent Node.js to check
+cutoff suggestions and copper map hit testing without a browser or KiCad.
+
 For visual layout tests with fixed states, use
 `uipass run --manifest tests/studio/uipass.yaml --output DIR` with a new output
 directory. Those screenshots include synthetic states such as missing tools and

@@ -335,11 +335,12 @@ function simulation(response) {
     const time = f * end, v = lower + f * (upper - lower);
     const minor = f === .25 || f === .75;
     const voltage = digits(v) + ' V';
-    const fitLabel = voltage.length > 5 ? 'textLength="64" lengthAdjust="spacingAndGlyphs"' : '';
+    const fitLabel = voltage.length > 7 ? 'textLength="64" lengthAdjust="spacingAndGlyphs"' : '';
+    const labelClass = voltage.length === 6 ? 'six' : voltage.length === 7 ? 'seven' : '';
     return `<g class="${minor ? 'minor-mark' : 'major-mark'}">
       <path class="axis" d="M${x(time)} 24V186M78 ${y(v)}H608"/>
       <text x="${x(time)}" y="215" class="${f === 1 ? 'end-time' : 'time'}">${digits(time)} ms</text>
-      <text x="68" y="${y(v)+5}" class="voltage" ${fitLabel}>${voltage}</text>
+      <text x="68" y="${y(v)+5}" class="voltage ${labelClass}" ${fitLabel}>${voltage}</text>
     </g>`;
   });
   const points = samples.map(([t, v]) => x(t).toFixed(2) + ',' + y(v).toFixed(2)).join(' ');

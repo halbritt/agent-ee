@@ -333,6 +333,8 @@ dd { font-size: 1.23rem; font-weight: 700; letter-spacing: -.012em; line-height:
 @container (max-width: 560px) {
   .trace .minor-mark { display: none; }
   .trace text { font-size: 22px; }
+  .trace text.voltage.six { font-size: 17px; }
+  .trace text.voltage.seven { font-size: 15px; }
   .trace text.end-time { text-anchor: end; }
   .trace .probe { padding-top: 4px; }
 }

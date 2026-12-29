@@ -13,6 +13,17 @@ function units(value, unit) {
 // parameter. Component availability, tolerance and loading are separate.
 const E24 = [10,11,12,13,15,16,18,20,22,24,27,30,33,36,39,43,47,51,56,62,68,75,82,91];
 
+// Suggest numbers in the input's own units. Rounding a lower bound down
+// could give a user a frequency that the same dialog would then reject.
+export function cutoffRange(nf, min, max) {
+  const k = 1 / (2 * Math.PI * nf * 1e-9);
+  function bound(hz, round) {
+    const scale = 10 ** (5 - Math.floor(Math.log10(hz)));
+    return round(hz * scale) / scale;
+  }
+  return [bound(k / max, Math.ceil), bound(k / min, Math.floor)];
+}
+
 export function resistorFor(hz, nf, min, max, series) {
   const k = 1 / (2 * Math.PI * nf * 1e-9);
   const ideal = k / hz;
@@ -46,8 +57,9 @@ export function chooseCutoff(dialog) {
     $('apply-cutoff').disabled = !value;
     message.classList.toggle('error', !value);
     if (!value) {
-      message.textContent = 'For this capacitor, choose a cutoff between ' + units(k / max, 'Hz') +
-        ' and ' + units(k / min, 'Hz') + ' or change the capacitance.';
+      const [low, high] = cutoffRange(nf, min, max);
+      message.textContent = 'Try a cutoff between ' + low + ' Hz and ' + high +
+        ' Hz or change the capacitance.';
       return null;
     }
     const delta = Math.abs(value.error) < .005 ? 'within 0.005% of target' :
