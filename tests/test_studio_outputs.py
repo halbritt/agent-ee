@@ -104,6 +104,24 @@ class StudioOutputTests(unittest.TestCase):
         for entry in job['files']:
             self.assertEqual(entry['bytes'], (self.out / entry['file']).stat().st_size)
 
+    def test_standalone_report_embeds_only_local_views_and_preserves_draft_status(self):
+        def inspect(candidate, scope, groups, scratch, out, *, progress=None):
+            (out / 'front.png').write_bytes(b'png')
+            return None, {'front': 'front.png'}, ['Missing <script>alert(1)</script>'], {}
+
+        self.render.side_effect = inspect
+        job = studio_outputs.collect_outputs(self.run, self.out)
+        self.assertIn('inspection.html', {entry['file'] for entry in job['files']})
+        html = (self.out / 'inspection.html').read_text()
+        self.assertIn('Draft · fabrication files withheld', html)
+        self.assertIn('data:image/png;base64,cG5n', html)
+        self.assertIn('Missing &lt;script&gt;', html)
+        self.assertIn('No final ERC report', html)
+        self.assertIn("img-src data:", html)
+        self.assertNotIn('<script', html)
+        self.assertNotIn(str(self.root), html)
+        self.assertNotIn('manufacturing.zip', html)
+
     def test_native_thickness_in_studio_and_downloads_without_assuming_a_default(self):
         facts = dict(width_mm=20, height_mm=12, thickness_mm=1.6, layers=2, footprints=3, grouping=[],
                      routing=dict(length_mm=19.315, tracks=5, vias=1, below_class=[]),

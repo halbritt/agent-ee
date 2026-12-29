@@ -96,6 +96,7 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `design.json` | Review or edit the exact design inputs. Prose projects also include the original brief and requirement mapping. |
 | `versions.txt` | Identify the software versions and the agent-ee and kicad-route revisions that built the project. |
 | `nets.json` | Inspect net names, pad locations, track paths and vias. The copper plots show the actual copper shapes. |
+| `inspection.html` | Open **Inspection report** in any local browser or print to PDF. The file embeds the available KiCad images, check results, parts and simulation readings. Expand the full notes before printing to include the limitations and detailed findings. |
 | `checks.txt`, `erc.json`, `drc.json` | Check the scope, native findings, model coverage, routing sizes and outstanding bench work. |
 | `schematic.pdf`, PNG views, `board.glb` | Inspect the geometry. If WebGL is unavailable use the static images. |
 | `response.csv` | Drag on the **Signal** chart or use the arrow keys to inspect plotted ngspice samples. The CSV contains the full trace. |

@@ -71,12 +71,12 @@ function overview(job, output, files, checks) {
     shortcuts.append(link);
   }
   if (unresolved) jump(unresolved + (unresolved === 1 ? ' unresolved requirement' : ' unresolved requirements'), 'inputs');
-  const zips = files.filter((f) => f.file.toLowerCase().endsWith('.zip'));
-  if (zips.length) {
+  const downloads = files.filter((f) => f.file.toLowerCase().endsWith('.zip') || f.file === 'inspection.html');
+  if (downloads.length) {
     const actions = element('div', '', 'archives');
-    actions.append(...zips.map((file) => linkTo(file, true)));
+    actions.append(...downloads.map((file) => linkTo(file, true)));
     section.append(actions);
-    if (zips.some((f) => f.file === 'all-files.zip') && job.mode === 'prose') {
+    if (downloads.some((f) => f.file === 'all-files.zip') && job.mode === 'prose') {
       section.append(element('p', 'The All files archive includes your original brief. Share only the files your manufacturer needs.'));
     }
   }

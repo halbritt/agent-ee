@@ -221,6 +221,30 @@ def inspect(page, project, output):
     return data
 
 
+def check_inspection(browser, output, data):
+    """Read the downloaded file without Studio, a workspace or any network access."""
+    report = output / 'inspection.html'
+    report.write_bytes(data)
+    page = browser.new_page(offline=True)
+    requested = []
+    page.on('request', lambda request: requested.append(request.url))
+    page.goto(report.resolve().as_uri())
+    expect(page.locator('img')).to_have_count(6)
+    expect(page.locator('main')).to_contain_text('Check results')
+    expect(page.locator('main')).to_contain_text('Simulated step response')
+    assert page.locator('img').evaluate_all(
+        'items => items.every(i => i.src.startsWith("data:image/png;base64,") && i.naturalWidth > 0)')
+    for width in (390, 1180):
+        page.set_viewport_size({'width': width, 'height': 820})
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        page.screenshot(path=output / f'inspection-{width}.png', full_page=True)
+    page.pdf(path=output / 'inspection.pdf', prefer_css_page_size=True, print_background=True)
+    page.locator('summary').click()
+    expect(page.locator('pre')).to_be_visible()
+    assert requested == [report.resolve().as_uri()], requested
+    page.close()
+
+
 def exercise(app, output, existing):
     output.mkdir(mode=0o700, parents=True)
     release = json.loads((app / 'RELEASE.json').read_text())
@@ -290,6 +314,9 @@ def exercise(app, output, existing):
                 assert release[key] in data['versions.txt'].decode(), key
             for binary, checksum in release['engines'].items():
                 assert checksum in data['versions.txt'].decode(), binary
+            page.locator('[data-tab="summary"]').click()
+            assert download(page, page.locator('#summary a[download="inspection.html"]')) == data['inspection.html']
+            check_inspection(browser, output, data['inspection.html'])
             page.locator('[data-tab="parts"]').click()
             assert download(page, page.locator('#parts a[download="assembly.html"]')) == data['assembly.html']
             guide = browser.new_page(viewport={'width': 930, 'height': 1040})

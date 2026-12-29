@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import fab_export, fab_package, native_run, retained_run, studio_assembly, studio_render
+from . import fab_export, fab_package, native_run, retained_run, studio_assembly, studio_inspection, studio_render
 from .requirement_map import input_inventory
 from .retained_run import retained_path
 from .stage_receipts import tree_identity
@@ -511,6 +511,8 @@ def _collect(run, scratch, out, *, allow_fabrication, progress):
         else:
             (out / 'assembly.html').write_text(guide, encoding='utf-8')
     (out / 'checks.txt').write_text(_report(job, stage, report, rows, limitations, facts, versions), encoding='utf-8')
+    inspection = studio_inspection.render(out, job, scope['board'], accepted=accepted,
+                                          assembly_note=_ASSEMBLY[assembly], physical_note=_PHYSICAL)
 
     def include(name, label, group):
         path = retained_path(out, name)
@@ -519,6 +521,9 @@ def _collect(run, scratch, out, *, allow_fabrication, progress):
         job['files'].append(dict(file=name, label=label, group=group, bytes=path.stat().st_size))
 
     include('kicad-project.zip', 'KiCad project' if accepted else 'Draft KiCad project', 'project')
+    if inspection:
+        (out / 'inspection.html').write_text(inspection, encoding='utf-8')
+        include('inspection.html', 'Inspection report', 'inspection')
     if accepted:
         include('manufacturing.zip', 'Manufacturing package', 'fabrication')
         include('gerbers.zip', 'Gerbers and drills', 'fabrication')
