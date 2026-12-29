@@ -4,11 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from agent_ee import native_run, render3d, schematic_render, studio_probe, studio_render, viewer
 from agent_ee.requirement_map import input_inventory
-from agent_ee.storage import write_json
+from agent_ee.storage import read_json, write_json
 from toolchain import enable_visuals_for_module, native_board_render_test, require_toolchain
 
 setUpModule = enable_visuals_for_module
@@ -105,18 +105,76 @@ class StudioRenderTests(unittest.TestCase):
         route = facts['routing']
         self.assertEqual((route['tracks'], route['vias']), (5, 1))
         self.assertAlmostEqual(route['length_mm'], 19.315, places=4)
-        self.assertEqual(set(views), {'perspective', 'front', 'back', 'model', 'schematic',
+        self.assertEqual(set(views), {'perspective', 'front', 'back', 'model', 'schematic', 'nets',
                                      'copper_front', 'copper_back'}, warnings)
+        net_map = read_json(self.out / views['nets'])
+        self.assertCountEqual(net_map['layers'], ['F.Cu', 'B.Cu'])
+        self.assertTrue(net_map['outlines'])
+        self.assertAlmostEqual(sum(n['length_mm'] for n in net_map['nets']), route['length_mm'])
+        self.assertEqual(sum(len(n['tracks']) for n in net_map['nets']), 5)
+        self.assertEqual(sum(len(n['vias']) for n in net_map['nets']), 1)
+        self.assertEqual(len({p['ref'] for n in net_map['nets'] for p in n['pads']}), 3)
         self.assertEqual(set(versions), {'KiCad', 'pcbnew', 'Poppler'})
         viewer._validate_glb(self.out / views['model'])
         self.assertTrue((self.out / 'schematic.pdf').read_bytes().startswith(b'%PDF-'))
         for key, value in views.items():
-            if key != 'model':
+            if key not in ('model', 'nets'):
                 info = render3d._png_info(self.out / value)
                 self.assertGreater(min(info['width'], info['height']), 50, key)
 
 
 class CopperMetricsTests(unittest.TestCase):
+    def test_net_inspector_keeps_absolute_coordinates_turns_and_native_lengths(self):
+        def point(x, y):
+            return SimpleNamespace(x=x * 1_000_000, y=y * 1_000_000)
+
+        board, outline = Mock(), Mock()
+        board.GetEnabledLayers().CuStack.return_value = [0, 31]
+        board.GetLayerName.side_effect = {0: 'F.Cu', 31: 'B.Cu'}.__getitem__
+        outline.OutlineCount.return_value = 1
+        outline.HoleCount.return_value = 1
+        outline.BBox().GetX.return_value, outline.BBox().GetY.return_value = -5_000_000, 8_000_000
+        outline.BBox().GetWidth.return_value, outline.BBox().GetHeight.return_value = 18_000_000, 15_000_000
+        for chain in (outline.Outline(), outline.Hole()):
+            chain.PointCount.return_value = 4
+            chain.CPoint.side_effect = [point(-5, 8), point(13, 8), point(13, 23), point(-5, 23)]
+        fp, pad, hole, arc, via = (Mock() for _ in range(5))
+        fp.GetReference.return_value = 'J3'
+        fp.Pads.return_value = [pad, hole]
+        board.GetFootprints.return_value = [fp]
+        board.GetTracks.return_value = [arc, via]
+        hole.GetAttribute.return_value = 9
+        pad.GetAttribute.return_value = 1
+        pad.GetPosition.return_value = point(-2, 10)
+        pad.GetNumber.return_value = '1'
+        pad.FlashLayer.return_value = True
+        pad.IsOnLayer.side_effect = lambda layer: layer == 0
+        for item in (arc, pad, via):
+            item.GetNetname.return_value = 'SENSE'
+        via.GetClass.return_value = 'PCB_VIA'
+        via.GetPosition.return_value = point(2, 10)
+        via.GetWidth.return_value = 600_000
+        via.GetDrillValue.return_value = 300_000
+        via.FlashLayer.return_value = True
+        arc.GetClass.return_value = 'PCB_ARC'
+        arc.GetLength.return_value = 6_283_185
+        arc.GetWidth.return_value = 200_000
+        arc.GetLayer.return_value = 0
+        arc.GetStart.return_value, arc.GetMid.return_value, arc.GetEnd.return_value = (
+            point(-2, 10), point(0, 12), point(2, 10))
+        with patch.object(studio_probe.geometry_probe, 'pad_vec', return_value=point(0, 0)):
+            result = studio_probe._net_map(board, outline, SimpleNamespace(PAD_ATTRIB_NPTH=9))
+        self.assertEqual(result['origin'], [-5, 8])
+        self.assertEqual(len(result['outlines']), 2)
+        net, = result['nets']
+        self.assertEqual(net['name'], 'SENSE')
+        self.assertAlmostEqual(net['length_mm'], 6.283185)
+        self.assertEqual(net['pads'], [dict(ref='J3', number='1', at=[-2, 10], layers=['F.Cu'], drill_mm=0)])
+        self.assertEqual(net['vias'][0]['layers'], ['F.Cu', 'B.Cu'])
+        points = net['tracks'][0]['points']
+        self.assertEqual((points[0], points[-1]), ([-2, 10], [2, 10]))
+        self.assertAlmostEqual(max(p[1] for p in points), 12, places=2)
+
     def test_compare_tracks_arcs_and_smallest_flashed_via_layer_to_effective_net_class(self):
         board = Mock()
         net_class = board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass.return_value

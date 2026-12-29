@@ -15,7 +15,8 @@ from .storage import digest, read_json
 _PROJECT = ('.kicad_pcb', '.kicad_pro', '.kicad_sch', '.kicad_dru', '.kicad_wks',
             '.kicad_sym', '.kicad_mod', '.step', '.stp', '.stepz', '.wrl', '.igs', '.iges')
 _VIEWS = dict(perspective='Perspective', front='Front', back='Back', model='Interactive 3D model',
-              schematic='Schematic · page 1', copper_front='Front copper', copper_back='Back copper')
+              nets='Routed net map', schematic='Schematic · page 1', copper_front='Front copper',
+              copper_back='Back copper')
 _ASSEMBLY = {'hand': 'Hand assembly. Choose parts with the specified values and footprints.',
              'jlcpcb': 'Check availability and confirm each part, orientation and polarity in the supplier preview.'}
 _PHYSICAL = 'Supplier preview, mechanical fit, assembly inspection and bench tests remain open.'

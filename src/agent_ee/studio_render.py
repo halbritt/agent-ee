@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import native_run, render3d, schematic_render, viewer
 from .candidate import safe_relative
-from .storage import digest, read_json
+from .storage import digest, read_json, write_json
 
 
 def _run(root, work, argv, *, timeout=90):
@@ -117,6 +117,11 @@ def inspect(candidate, scope, groups, scratch, out):
             raise ValueError('Board changed during inspection')
         facts = result
         versions['pcbnew'] = result['pcbnew_version']
+        if 'net_map' in facts:
+            write_json(out / 'nets.json', facts.pop('net_map'))
+            views['nets'] = 'nets.json'
+        elif 'net_map_error' in facts:
+            warnings.append('Net map unavailable. ' + facts['net_map_error'])
     except (ValueError, OSError, KeyError) as error:
         warnings.append(f'Board measurements unavailable. {error}')
 

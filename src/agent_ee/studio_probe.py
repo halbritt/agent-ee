@@ -10,6 +10,61 @@ from .storage import digest, read_json, write_json
 NM = 1_000_000
 
 
+def _net_map(board, outline, pcbnew):
+    """Net inspector on saved centerlines. Only layer plots show actual pad and pour shapes."""
+    from .rf_geometry import arc_polyline
+
+    layers = list(board.GetEnabledLayers().CuStack())
+    nets = {}
+
+    def net(item):
+        name = item.GetNetname()
+        return nets.setdefault(name, dict(name=name, pads=[], tracks=[], vias=[], length_mm=0.0))
+
+    def pos(point):
+        return [point.x / NM, point.y / NM]
+
+    def ring(chain):
+        return [pos(chain.CPoint(i)) for i in range(chain.PointCount())]
+
+    rings = []
+    for index in range(outline.OutlineCount()):
+        rings.append(ring(outline.Outline(index)))
+        rings.extend(ring(outline.Hole(index, hole)) for hole in range(outline.HoleCount(index)))
+
+    for fp in board.GetFootprints():
+        for pad in fp.Pads():
+            if pad.GetAttribute() == pcbnew.PAD_ATTRIB_NPTH:
+                continue
+            mounted = [board.GetLayerName(layer) for layer in layers if pad.IsOnLayer(layer) and pad.FlashLayer(layer)]
+            if not mounted:
+                continue
+            drill = geometry_probe.pad_vec(pad, pad.GetDrillSize)
+            net(pad)['pads'].append(dict(ref=fp.GetReference(), number=pad.GetNumber(), at=pos(pad.GetPosition()),
+                                         layers=mounted, drill_mm=max(0, min(drill.x, drill.y)) / NM))
+    for track in board.GetTracks():
+        entry = net(track)
+        if track.GetClass() == 'PCB_VIA':
+            flashed = [layer for layer in layers if track.FlashLayer(layer)]
+            sizes = [track.GetWidth(layer) for layer in flashed or [pcbnew.PADSTACK.ALL_LAYERS]]
+            entry['vias'].append(dict(at=pos(track.GetPosition()), layers=list(map(board.GetLayerName, flashed)),
+                                      diameter_mm=min(sizes) / NM, drill_mm=track.GetDrillValue() / NM))
+            continue
+        if track.GetClass() == 'PCB_ARC':
+            points_nm, _ = arc_polyline(*(geometry_probe.nm(p) for p in
+                                         (track.GetStart(), track.GetMid(), track.GetEnd())))
+            points = [[round(x / NM, 6), round(y / NM, 6)] for x, y in points_nm]
+        else:
+            points = [pos(track.GetStart()), pos(track.GetEnd())]
+        entry['tracks'].append(dict(layer=board.GetLayerName(track.GetLayer()), width_mm=track.GetWidth() / NM,
+                                    points=points))
+        entry['length_mm'] += track.GetLength() / NM
+    box = outline.BBox()
+    return dict(origin=[box.GetX() / NM, box.GetY() / NM], width_mm=box.GetWidth() / NM,
+                height_mm=box.GetHeight() / NM, outlines=rings, layers=list(map(board.GetLayerName, layers)),
+                nets=[nets[name] for name in sorted(nets)])
+
+
 def _routing(board, pcbnew):
     """Compare against effective class sizes, including features native DRC can allow."""
     settings = board.GetDesignSettings().m_NetSettings
@@ -79,6 +134,10 @@ def inspect(path, groups):
                   grouping=list(_group_spans(groups, footprints)), routing=_routing(board, pcbnew),
                   model_counts=models['summary'],
                   missing_models=[fp['reference'] for fp in models['footprints'] if fp['status'] != 'resolved'])
+    try:
+        result['net_map'] = _net_map(board, outline, pcbnew)
+    except (ValueError, RuntimeError, TypeError, AttributeError, ArithmeticError) as exc:
+        result['net_map_error'] = str(exc)
     geometry_probe.verify_unchanged(path, before, 'Studio inspection')
     return result
 
