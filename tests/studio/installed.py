@@ -94,6 +94,20 @@ def inspect(page, project, output):
     for name in ('perspective', 'front', 'back', 'schematic', 'copper_front', 'copper_back'):
         view(name)
         assert page.locator('#scene img').evaluate('e => e.complete && e.naturalWidth > 100')
+        if name == 'schematic':
+            assert page.locator('#scene img').evaluate('e => Math.max(e.naturalWidth, e.naturalHeight) < 3900')
+        elif name in ('perspective', 'front', 'back'):
+            assert page.locator('#scene img').evaluate("""img => {
+                const sheet = document.createElement('canvas')
+                const w = sheet.width = img.naturalWidth, h = sheet.height = img.naturalHeight
+                const ctx = sheet.getContext('2d')
+                ctx.drawImage(img, 0, 0)
+                const pixels = ctx.getImageData(0, 0, w, h).data
+                const solid = (x, y) => pixels[4 * (y * w + x) + 3] > 127
+                for (let x = 0; x < w; x++) if (solid(x, 0) || solid(x, h-1)) return false
+                for (let y = 0; y < h; y++) if (solid(0, y) || solid(w-1, y)) return false
+                return pixels.some((p, i) => i % 4 === 3 && p > 127)
+            }"""), f'Empty or clipped {name} render'
         shot(name)
     view('model')
     page.locator('#scene canvas').wait_for()

@@ -26,7 +26,7 @@ On a Linux system with KiCad **10** packages available, install the following de
 
 ```sh
 sudo apt install kicad kicad-symbols kicad-footprints kicad-packages3d \
-    python3-numpy python3-scipy ngspice bubblewrap poppler-utils
+    python3-numpy python3-scipy python3-pil ngspice bubblewrap poppler-utils
 kicad-cli version
 /usr/bin/python3 -c 'import pcbnew, numpy, scipy; print(pcbnew.GetBuildVersion())'
 ```

@@ -42,6 +42,22 @@ def _check_png(path):
     render3d._png_info(path)
 
 
+def _in_frame(path):
+    """Check the solid board and component silhouettes, ignoring soft shadows."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    with Image.open(path, formats=['PNG']) as image:
+        if 'A' not in image.getbands():
+            return None
+        bounds = image.getchannel('A').point([0] * 128 + [255] * 128).getbbox()
+        if not bounds:
+            raise ValueError('The 3D render contains no visible board')
+        left, top, right, bottom = bounds
+        return min(left, top, image.width - right, image.height - bottom) > 0
+
+
 def _crop(ppm):
     """Remove only blank sheet margins. Keep a small border and all nonwhite pixels."""
     width, height, pixels = schematic_render.read_ppm(ppm)
@@ -68,7 +84,7 @@ def _plot(candidate, work, source, side):
         opts = ['pcb', 'export', 'pdf', '--mode-single', '--layers', side + '.Cu,Edge.Cuts',
                 '--scale', '0', '--no-property-popups']
     else:
-        opts = ['sch', 'export', 'pdf', '--exclude-drawing-sheet', '--exclude-pdf-metadata',
+        opts = ['sch', 'export', 'pdf', '--exclude-drawing-sheet', '--no-background-color', '--exclude-pdf-metadata',
                 '--exclude-pdf-hierarchical-links', '--exclude-pdf-property-popups']
     _run(candidate, work, ['kicad-cli', *opts, '--output', '/work/plot.pdf', source])
     path = _file(work, 'plot.pdf')
@@ -78,7 +94,7 @@ def _plot(candidate, work, source, side):
     return path
 
 
-def _render(candidate, work, source, view, warnings):
+def _render(candidate, work, source, view, warnings, *, wide=False):
     if view == 'model':
         args = ['pcb', 'export', 'glb', *viewer._FLAGS]
         filename = 'board.glb'
@@ -86,19 +102,32 @@ def _render(candidate, work, source, view, warnings):
         side = 'bottom' if view == 'back' else 'top'
         args = ['pcb', 'render', '--width', '1600', '--height', '1200', '--side', side,
                 '--background', 'transparent', '--quality', 'high', '--use-board-stackup-colors']
+        # The default framing only accounts for the unrotated board. Leave room
+        # for the projected corners and for components above the solder mask.
+        zoom = 0.78 if view == 'perspective' else 1.0
+        args += ['--zoom', str(zoom * 0.65 if wide else zoom)]
         if view == 'perspective':
-            args += ['--rotate', '320,0,30', '--perspective']
+            args += ['--rotate', '326,0,25', '--perspective']
         filename = view + '.png'
     console = _run(candidate, work, ['kicad-cli', *args, '--output', '/work/' + filename, source],
                    timeout=180)
     path = _file(work, filename)
+    for line in console.splitlines():
+        if re.search(r'\b(?:warning|error|failed|not found|missing|could not|unable)\b', line, re.I):
+            warning = line.strip()[:240]
+            if warning not in warnings:
+                warnings.append(warning)
     if view == 'model':
         viewer._validate_glb(path)
     else:
         _check_png(path)
-    for line in console.splitlines():
-        if re.search(r'\b(?:warning|error|failed|not found|missing|could not|unable)\b', line, re.I):
-            warning = line.strip()[:240]
+        framed = _in_frame(path)
+        if framed is False:
+            if wide:
+                raise ValueError('The board still extends outside the wider camera view. Inspect the 3D model.')
+            return _render(candidate, work.with_name(work.name + '-wide'), source, view, warnings, wide=True)
+        if framed is None:
+            warning = 'Could not check 3D image margins. Use python3-pil with transparent KiCad renders.'
             if warning not in warnings:
                 warnings.append(warning)
     return path

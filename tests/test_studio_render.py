@@ -30,6 +30,27 @@ class StudioRenderTests(unittest.TestCase):
     def inspect(self):
         return studio_render.inspect(self.candidate, SCOPE, None, self.root, self.out)
 
+    def test_reframe_clipped_render_once_with_fresh_sandbox_and_check_the_new_output(self):
+        image = schematic_render.png_bytes(2, 2, bytes(12))
+        for framed in (False, True):
+            recorded = native_run.Recorded(lambda call: native_run.Outcome(files={'perspective.png': image}))
+            work = self.root / f'angle-{framed}'
+            with self.subTest(framed=framed), native_run.using(recorded), \
+                    patch.object(studio_render, '_in_frame', side_effect=[False, framed]):
+                args = (self.candidate, work, '/candidate/board.kicad_pcb', 'perspective', [])
+                if framed:
+                    result = studio_render._render(*args)
+                    self.assertEqual(result.parent, recorded.calls[-1].work)
+                    self.assertEqual(result.read_bytes(), image)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'wider camera'):
+                        studio_render._render(*args)
+            self.assertEqual(len(recorded.calls), 2)
+            first, second = recorded.calls
+            self.assertNotEqual(first.work, second.work)
+            zooms = [float(argv[argv.index('--zoom') + 1]) for argv in (first.intent.argv, second.intent.argv)]
+            self.assertLess(zooms[1], zooms[0])
+
     def test_partial_exports_warn_and_never_use_a_failed_output(self):
         image = schematic_render.png_bytes(2, 2, bytes(12))
 
@@ -61,6 +82,8 @@ class StudioRenderTests(unittest.TestCase):
             self.assertFalse(call.intent.network)
             self.assertTrue(0 < call.timeout <= 180)
         self.assertEqual(len(recorded.calls), len({call.work for call in recorded.calls}))
+        schematic = next(call for call in recorded.calls if call.work.name == 'schematic')
+        self.assertIn('--no-background-color', schematic.intent.argv)
 
     def test_no_previews_when_native_tools_are_unavailable(self):
         recorded = native_run.Recorded(lambda call: native_run.Outcome(exit_code=127))
@@ -132,6 +155,10 @@ class StudioRenderTests(unittest.TestCase):
             if key not in ('model', 'nets'):
                 info = render3d._png_info(self.out / value)
                 self.assertGreater(min(info['width'], info['height']), 50, key)
+                if key in ('perspective', 'front', 'back'):
+                    self.assertTrue(studio_render._in_frame(self.out / value), key)
+                elif key == 'schematic':
+                    self.assertLess(max(info['width'], info['height']), 3900, 'blank page margins retained')
 
 
 class CopperMetricsTests(unittest.TestCase):

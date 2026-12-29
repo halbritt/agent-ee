@@ -161,6 +161,12 @@ def toolchain(*, full_revision=False):
         add(package, version, version, f'Install python3-{package} for placement. {detail}'.strip())
     add('pdftoppm', sandbox.get('pdftoppm'), '', 'Install poppler-utils for schematic and copper previews.',
         required=False)
+    try:
+        from PIL import Image
+    except ImportError:
+        add('Pillow', False, '', 'Install python3-pil for automatic camera framing.', required=False)
+    else:
+        add('Pillow', True, Image.__version__, '', required=False)
     return rows, missing
 
 

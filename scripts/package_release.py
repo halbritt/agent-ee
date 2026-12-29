@@ -133,7 +133,7 @@ def make_deb(tmp, archive, prefix, epoch):
     size = sum((file.stat().st_size + 1023) // 1024 if file.is_file() else 1 for file in stage.rglob('*'))
     dependencies = ', '.join([native, 'python3 (>= 3.12)', 'kicad (>= 10)', 'kicad (<< 11)',
                               'kicad-symbols (>= 10)', 'kicad-footprints (>= 10)', 'kicad-packages3d (>= 10)',
-                              'ngspice', 'bubblewrap', 'poppler-utils', 'python3-numpy', 'python3-scipy'])
+                              'ngspice', 'bubblewrap', 'poppler-utils', 'python3-numpy', 'python3-scipy', 'python3-pil'])
     (stage / 'DEBIAN/control').write_text(
         f'Package: agent-ee\nVersion: {version}\nArchitecture: amd64\nSection: electronics\nPriority: optional\n'
         f'Maintainer: agent-ee maintainers <halbritt@users.noreply.github.com>\nInstalled-Size: {size}\n'
