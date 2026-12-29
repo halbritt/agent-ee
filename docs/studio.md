@@ -18,6 +18,8 @@ agent-ee studio
 
 You can launch **agent-ee Studio** from the desktop after installation. In the examples below use `agent-ee` wherever you see `./bin/agent-ee` and `agent-ee studio` wherever you see `./studio`.
 
+If your shell cannot find the `studio` command, check `command -v agent-ee` and `agent-ee --version`. An older installation under `~/.local/bin` can take precedence. Run `/usr/bin/agent-ee studio` to open the desktop package directly. The portable folder always uses its own installation. Check it with `./studio --version`.
+
 ### Run from a folder
 
 The tarball contains the same program, placement engine and router. It uses your installed electronics tools. The native engines need x86-64 Linux with glibc 2.39 or newer. Run `getconf GNU_LIBC_VERSION` to check your system.

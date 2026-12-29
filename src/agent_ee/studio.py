@@ -31,6 +31,7 @@ class Busy(ValueError):
 
 def configure_parser(sub):
     ui = sub.add_parser('studio', help='open the local KiCad design studio in a browser')
+    ui.add_argument('--version', action='version', version=f'agent-ee Studio {__version__}')
     ui.add_argument('--workspace', type=Path, help='directory for builds (default: user data directory)')
     ui.add_argument('--open', type=Path, metavar='RUN', help='inspect an existing Studio or starter output directory')
     ui.add_argument('--port', type=int, default=0, help='loopback port (default: choose a free port)')

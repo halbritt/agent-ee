@@ -375,6 +375,13 @@ class StudioCase(unittest.TestCase):
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_studio_launcher_reports_its_own_version_without_probing(self):
+        with patch.object(studio, 'toolchain', side_effect=AssertionError('tools probed')), \
+                patch('sys.stdout', new_callable=StringIO) as out, self.assertRaises(SystemExit) as exit:
+            cli.main(['studio', '--version'])
+        self.assertEqual(exit.exception.code, 0)
+        self.assertEqual(out.getvalue().strip(), f'agent-ee Studio {studio.__version__}')
+
     def test_check_setup_starts_neither_workspace_nor_server_and_gives_repair_hints(self):
         optional = dict(name='Pillow', ok=False, required=False, detail='Install python3-pil.')
         needed = dict(name='ngspice', ok=False, required=True, detail='Install ngspice.')
