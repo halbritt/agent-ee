@@ -81,12 +81,47 @@ def _final_check(rows, kind):
                  if row['kind'] == kind and not row['details'].get('projection')), None)
 
 
-def _native_reports(stage, files, scope, out):
-    """Show all native issues, including waived and advisory issues."""
-    if stage.name != 'package':
+def _rejected_reports(run, report, stage, files, scope, scratch, out, notices):
+    """A failed package did not become a completed stage. Show its verified findings
+    only for the exact saved project that the operator can inspect and download.
+    """
+    if report['status'] not in ('failed', 'interrupted'):
         return [], [], None
-    review = retained_path(stage.directory, 'review')
-    result = read_json(retained_path(review, 'result.json'))
+    attempt = report['attempts'][-1] if report['attempts'] else {}
+    if (attempt.get('stage') != 'package' or attempt.get('status') not in ('failed', 'interrupted')
+            or attempt.get('identity') != report['identity']):
+        return [], [], None
+    try:
+        directory = retained_path(run, attempt['directory'])
+        if not retained_path(directory, 'review/result.json').is_file():
+            return [], [], None
+        checked = retained_run.checked_review(run, report)
+        if (checked is None or checked.directory != directory or checked.binding['stage'] != 'package'
+                or checked.binding['board_sha256'] != files[scope['board']]
+                or input_inventory(retained_path(directory, 'candidate'), checkpoint=native_run.checkpoint) != files):
+            raise ValueError('Rejected project differs from the saved artwork')
+        # Discard partial copies if one of the reports is stale.
+        folder = scratch / 'diagnostics'
+        folder.mkdir()
+        reports = _native_reports(stage, files, scope, folder, rejected=checked)
+    except (ValueError, OSError, KeyError) as exc:
+        notices.append(f'Final check reports unavailable. {exc}')
+        return [], [], None
+    for path in folder.iterdir():
+        path.rename(out / path.name)
+    return reports
+
+
+def _native_reports(stage, files, scope, out, *, rejected=None):
+    """Show all native issues, including waived and advisory issues."""
+    if rejected is None:
+        if stage.name != 'package':
+            return [], [], None
+        review = retained_path(stage.directory, 'review')
+        result = read_json(retained_path(review, 'result.json'))
+    else:
+        review = retained_path(rejected.directory, 'review')
+        result = rejected.result
     captured = read_json(retained_path(review, 'candidate.json'))
     for name in (scope['board'], scope['schematic']):
         if captured['files'].get(name) != files[name]:
@@ -95,16 +130,19 @@ def _native_reports(stage, files, scope, out):
     for kind in ('erc', 'drc'):
         check = _final_check(rows, kind)
         if check is None or check['execution'] != 'ok':
+            if rejected is not None:
+                continue
             raise ValueError(f'Missing final {kind.upper()}')
         name = f'work/{check["id"]}/{kind}.json'
         raw = retained_path(review, name)
-        if digest(raw) != result['artifact_hashes'].get(name):
+        copied = out / f'{kind}.json'
+        shutil.copyfile(raw, copied)
+        if digest(copied) != result['artifact_hashes'].get(name):
             raise ValueError(f'Final {kind.upper()} report changed')
-        shutil.copyfile(raw, out / f'{kind}.json')
     transient = next((row for row in rows if row['kind'] == 'rc_transient' and row['execution'] == 'ok'), None)
     response = None
     if transient:
-        params = next(item['params'] for item in scope['checks'] if item['id'] == transient['id'])
+        params = {item['id']: item.get('params', {}) for item in scope['checks']}[transient['id']]
         name = f'work/{transient["id"]}/result.raw'
         raw = retained_path(review, name)
         if digest(raw) != result['artifact_hashes'].get(name):
@@ -167,6 +205,9 @@ def _summary(rows, facts, accepted):
     def metric(label, value):
         metrics.append(dict(label=label, value=str(value)))
 
+    def count(n, term):
+        return f'{n} {term}' if n == 1 else f'{n} {term}s'
+
     if facts:
         route = facts['routing']
         metric('Board size', f'{facts["width_mm"]:g} × {facts["height_mm"]:g} mm')
@@ -179,16 +220,19 @@ def _summary(rows, facts, accepted):
         if not row:
             check(label, 'unknown', f'No final {kind.upper()} report')
             continue
+        if row['execution'] != 'ok':
+            check(label, 'fail', row.get('summary') or f'{kind.upper()} could not finish')
+            continue
         details = row['details']
         issues = details['violations']
-        text = [f'{issues} violations']
+        text = [count(issues, 'violation')]
         if kind == 'drc':
             opens, mismatches = details['unconnected_items'], details['schematic_parity']
             issues += opens + mismatches
             metric('Open connections', opens)
-            text.extend([f'{opens} opens', f'{mismatches} parity issues'])
+            text.extend([count(opens, 'open'), count(mismatches, 'parity issue')])
         if issues:
-            warnings.append(f'{kind.upper()} reports {issues} issues, including any waivers. See {kind}.json.')
+            warnings.append(f'{kind.upper()} reports {count(issues, "issue")}, including any waivers. See {kind}.json.')
         state = _state([row])
         check(label, 'warning' if issues and state == 'pass' else state, ' · '.join(text))
 
@@ -196,6 +240,7 @@ def _summary(rows, facts, accepted):
             ('Netlist parity', {'netlist_parity': 'Circuit intent against schematic'}),
             ('Circuit checks', {'topology_rules': 'Topology', 'active_spice': 'SPICE', 'rc_transient': 'RC transient',
                                 'interval_assertions': 'Intervals', 'design_rules': 'Design rules'}),
+            ('Measurements', {'measurements': 'Measured limits', 'coupled_margins': 'Coupled margins'}),
             ('Placement', {'placement': 'Placement', 'decoupling_loops': 'Decoupling loops'}),
             ('Manufacturing rules', {'fab_profile': 'Fabrication profile', 'dfm_geometry': 'Geometry',
                                       'geometry': 'Copper width', 'board_envelope': 'Board envelope'}),
@@ -204,8 +249,13 @@ def _summary(rows, facts, accepted):
         if not selected:
             continue
         names = [row['details']['criterion'].split('/')[0].replace('-', ' ').capitalize()
-                 if row['kind'] == 'placement' else kinds[row['kind']] for row in selected]
-        check(label, _state(selected), ' · '.join(dict.fromkeys(names)))
+                 if row['kind'] == 'placement' and row['details'].get('criterion') else kinds[row['kind']]
+                 for row in selected]
+        state = _state(selected)
+        if state == 'fail':
+            names.extend(row['summary'] for row in selected if row.get('summary') and
+                         (row['execution'] != 'ok' or row['outcome'] == 'defect'))
+        check(label, state, ' · '.join(dict.fromkeys(names)))
     if facts:
         below = len(route['below_class'])
         status = 'warning' if below else 'pass' if route['tracks'] or route['vias'] else 'unknown'
@@ -216,7 +266,7 @@ def _summary(rows, facts, accepted):
     else:
         check('Net-class sizes', 'unknown', 'Could not measure the saved copper')
     if not accepted:
-        warnings.insert(0, 'Draft project only. The build did not release manufacturing files.')
+        warnings.insert(0, 'Draft project only. Manufacturing downloads are withheld.')
     return checks, metrics, warnings
 
 
@@ -232,6 +282,8 @@ def _coverage(rows):
     observations = []
     for row in rows:
         details = row['details']
+        if row['execution'] != 'ok':
+            continue
         if details.get('criterion') == 'connector-edge/1':
             for connector in details['connectors']:
                 measured = connector['measured']
@@ -249,11 +301,25 @@ def _coverage(rows):
     yield from dict.fromkeys(observations)
 
 
+def _physical_obligations(run, report, stage):
+    if stage.name == 'package':
+        package = read_json(retained_path(stage.directory, 'accepted-package.json'))
+        items = package.get('physical_obligations', [])
+    else:
+        items = retained_run.accounting(run, report)['requirements']
+    return [dict(id=item['id'], criterion=item['mapping']['criterion'], procedure=item['mapping']['procedure'],
+                 status='pending') for item in items if item['mode'] == 'bench']
+
+
 def _report(job, stage, report, rows, limitations, facts, versions):
     lines = ['KiCad project inspection', f'Saved build stage — {stage.name}',
              f'Build KiCad version — {report["inputs"]["runtime"].get("kicad_version", "unavailable")}']
     lines.extend(f'{name} for inspection — {version}' for name, version in versions.items())
-    lines += ['', _ASSEMBLY[job['assembly']], _PHYSICAL, *job['warnings'], '']
+    lines += ['', _ASSEMBLY[job['assembly']], _PHYSICAL]
+    for obligation in job['physical_obligations']:
+        lines += [f'{obligation["id"]} ({obligation["status"]}) — {obligation["criterion"]}',
+                  f'  Procedure — {obligation["procedure"]}']
+    lines += [*job['warnings'], '']
     lines.extend(f'{row["label"]} — {row["value"]}' for row in job['metrics'])
     lines += ['', 'Final software checks']
     lines.extend(f'{row["label"]} ({row["state"]}) — {row["detail"]}' for row in job['checks'])
@@ -287,10 +353,13 @@ def _report(job, stage, report, rows, limitations, facts, versions):
         lines += ['', 'Recorded checks on the final candidate']
         for row in rows:
             lines.append(f'{row["id"]} ({row["kind"]}, {row["outcome"]}) — {row["summary"]}')
+            if row['kind'] == 'measurements' and row['execution'] == 'ok':
+                for name, metric in row['details'].get('metrics', {}).items():
+                    lines.append(f'  {name} — {metric["value"]} {metric["unit"]} ({metric["condition"]})')
             ignored = row.get('details', {}).get('ignored_checks')
             if ignored:
                 lines.append('  Ignored by KiCad — ' + ', '.join(map(str, ignored)))
-        lines += ['', 'The ERC and DRC JSON files list all native findings and locations.']
+        lines += ['', 'See available ERC and DRC JSON reports for native findings and locations.']
     if coordinates := job.get('erc_coordinates'):
         if coordinates.get('status') == 'trusted':
             lines.append(f'ERC item positions in erc.json use a scale factor of {coordinates["scale"]} for mm.')
@@ -301,7 +370,7 @@ def _report(job, stage, report, rows, limitations, facts, versions):
     return '\n'.join(lines) + '\n'
 
 
-def _collect(run, scratch, out):
+def _collect(run, scratch, out, *, allow_fabrication):
     report = retained_run.snapshot(run, checkpoint=native_run.checkpoint)
     plan = retained_run.read_plan(run, report) or {}
     stages = retained_run.completed(run, report)
@@ -311,8 +380,12 @@ def _collect(run, scratch, out):
     scope = retained_run.scope(run, report).document
     files = input_inventory(stage.candidate, checkpoint=native_run.checkpoint)
     _project(stage.candidate, scope, files, out)
-    rows, limitations, response = _native_reports(stage, files, scope, out)
-    accepted = report['accepted'] is True and report['status'] == 'accepted'
+    diagnostics = []
+    if stage.name == 'artwork':
+        rows, limitations, response = _rejected_reports(run, report, stage, files, scope, scratch, out, diagnostics)
+    else:
+        rows, limitations, response = _native_reports(stage, files, scope, out)
+    accepted = allow_fabrication is True and report['accepted'] is True and report['status'] == 'accepted'
     released = []
     assembly = 'hand' if plan.get('assembly') == 'hand' else 'jlcpcb'
     if accepted:
@@ -322,8 +395,8 @@ def _collect(run, scratch, out):
     groups = plan.get('placement', {}).get('groups')
     facts, views, notices, versions = studio_render.inspect(stage.candidate, scope, groups, scratch, out)
     checks, metrics, warnings = _summary(rows, facts, accepted)
-    job = dict(files=[], views=views, checks=checks, metrics=metrics, warnings=warnings + notices,
-               assembly=assembly, bom=released)
+    job = dict(files=[], views=views, checks=checks, metrics=metrics, warnings=warnings + diagnostics + notices,
+               assembly=assembly, bom=released, physical_obligations=_physical_obligations(run, report, stage))
     if response:
         job['response'] = response
     erc = _final_check(rows, 'erc')
@@ -355,17 +428,17 @@ def _collect(run, scratch, out):
     if response:
         include('response.csv', 'Simulated step response', 'reports')
     include('checks.txt', 'Board inspection and checks', 'reports')
-    if rows:
-        include('erc.json', 'KiCad ERC report', 'reports')
-        include('drc.json', 'KiCad DRC report', 'reports')
+    for kind in ('erc', 'drc'):
+        if (out / f'{kind}.json').is_file():
+            include(f'{kind}.json', f'KiCad {kind.upper()} report', 'reports')
     if (tree_identity(stage.directory, checkpoint=native_run.checkpoint) != stage.record['tree']
             or retained_run.load_report(run) != report):
         raise ValueError('Build changed during Studio export')
     return job
 
 
-def collect_outputs(run: Path, out: Path) -> dict:
-    """Export a completed candidate into a fresh directory, outside the retained build."""
+def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True) -> dict:
+    """Export into a new directory. A partially covered brief must set allow_fabrication=False."""
     run, out = Path(run).resolve(), Path(out).absolute()
     if out.is_symlink() or out.exists() or out.resolve().is_relative_to(run):
         raise ValueError('Use a new Studio output directory outside the build')
@@ -376,7 +449,7 @@ def collect_outputs(run: Path, out: Path) -> dict:
             scratch = Path(tmp)
             staged = scratch / 'downloads'
             staged.mkdir()
-            result = _collect(run, scratch, staged)
+            result = _collect(run, scratch, staged, allow_fabrication=allow_fabrication)
             native_run.checkpoint()
             staged.rename(out)
             return result

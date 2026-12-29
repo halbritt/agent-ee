@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from agent_ee import fab_package, retained_run, studio_outputs, studio_render
 from agent_ee.requirement_map import input_inventory
-from agent_ee.storage import digest, write_json
+from agent_ee.storage import digest, read_json, write_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'fixtures/rc/control'
 SCOPE = dict(board='project/rc_filter.kicad_pcb', schematic='project/rc_filter.kicad_sch')
@@ -34,6 +34,8 @@ class StudioOutputTests(unittest.TestCase):
         for name in retained_run.STAGES[:4]:
             attempt = retained_run.begin_stage(self.run, name)
             self.candidate = attempt.capture(source)
+            if name == 'requirements':
+                retained_run.write_accounting(attempt.directory, dict(requirements=[]))
             if name == 'scaffold':
                 (attempt.directory / 'product').mkdir()
                 write_json(attempt.directory / 'product/scope.json', SCOPE)
@@ -99,6 +101,117 @@ class StudioOutputTests(unittest.TestCase):
             with self.subTest(rel=rel), self.assertRaises(ValueError):
                 studio_outputs._archive(self.out, self.candidate, [rel])
         self.assertFalse(self.out.exists())
+
+    def _final_attempt(self, *, completed=False, incomplete=False):
+        for name in ('placement-routing', 'artwork'):
+            attempt = retained_run.begin_stage(self.run, name)
+            self.candidate = attempt.capture(self.candidate)
+            retained_run.record_completion(self.run, self.report, attempt, self.candidate)
+        attempt = retained_run.begin_stage(self.run, 'package')
+        candidate = attempt.capture(self.candidate)
+        review = attempt.directory / 'review'
+        review.mkdir()
+        write_json(review / 'candidate.json', dict(files=input_inventory(candidate), scope=SCOPE))
+        issues = [] if completed else [dict(type='pin_not_connected', severity='error')]
+        erc = dict(sheets=[dict(path='/', violations=issues)])
+        drc = dict(violations=[], unconnected_items=issues, schematic_parity=[])
+        artifacts, rows = {}, []
+        for kind, raw in [('erc', erc), ('drc', drc)]:
+            if incomplete and kind == 'drc':
+                rows.append(dict(kind=kind, id=kind, outcome='unknown', execution='not_run',
+                                 summary='DRC prerequisite failed', details={}))
+                continue
+            name = f'work/{kind}/{kind}.json'
+            (review / name).parent.mkdir(parents=True)
+            write_json(review / name, raw)
+            artifacts[name] = digest(review / name)
+            details = (dict(violations=len(issues), erc_coordinates=dict(status='trusted', scale=1))
+                       if kind == 'erc' else dict(violations=0, unconnected_items=len(issues), schematic_parity=0))
+            rows.append(dict(kind=kind, id=kind, outcome='pass' if completed else 'defect',
+                             execution='ok', summary=f'{len(issues)} issues', details=details))
+        rows.append(dict(kind='measurements', id='geometry', execution='ok',
+                         outcome='pass' if completed else 'defect',
+                         summary='limits met' if completed else 'trace exceeds length budget',
+                         details=dict(metrics=dict(trace=dict(value=40, unit='mm', condition='routed')))))
+        write_json(review / 'result.json', dict(checks=rows, artifact_hashes=artifacts))
+        if completed:
+            mapping = dict(criterion='Confirm actual header fit.', procedure='Measure the assembled board.')
+            write_json(attempt.directory / 'accepted-package.json',
+                       dict(physical_obligations=[dict(id='bench-1', mode='bench', mapping=mapping)]))
+            retained_run.record_completion(self.run, self.report, attempt, candidate)
+            self.report.update(status='accepted', accepted=True)
+        else:
+            self.report.update(status='failed', accepted=False)
+        self.report['attempts'].append(dict(stage='package', identity=self.report['identity'],
+                                             status='completed' if completed else 'failed',
+                                             directory=str(attempt.directory.relative_to(self.run))))
+        retained_run.write_report(self.run, self.report)
+        # Use the repository's own rejected-attempt lookup. Substitute only the
+        # external review verifier, which normally requires a full native run.
+        self.verify = self.enterContext(patch.object(retained_run, 'verify_stage_review',
+            side_effect=lambda directory: read_json(directory / 'review/result.json')))
+        return review
+
+    def test_rejected_package_reports_the_same_saved_board_without_fabrication(self):
+        review = self._final_attempt()
+        job = studio_outputs.collect_outputs(self.run, self.out)
+        self.verify.assert_called_once_with(review.parent)
+        checks = {row['label']: row for row in job['checks']}
+        self.assertEqual(checks['Electrical rules']['state'], 'fail')
+        self.assertEqual(checks['Board rules']['state'], 'fail')
+        self.assertEqual(checks['Measurements']['state'], 'fail')
+        self.assertIn('trace exceeds length budget', checks['Measurements']['detail'])
+        self.assertIn('trace — 40 mm (routed)', (self.out / 'checks.txt').read_text())
+        self.assertIn(dict(label='Open connections', value='1'), job['metrics'])
+        self.assertTrue(any('Draft' in text for text in job['warnings']))
+        self.assertEqual({item['file'] for item in job['files']},
+                         {'kicad-project.zip', 'checks.txt', 'erc.json', 'drc.json'})
+        for kind in ('erc', 'drc'):
+            self.assertEqual((self.out / f'{kind}.json').read_bytes(),
+                             (review / f'work/{kind}/{kind}.json').read_bytes())
+        self.assertEqual(job['erc_coordinates']['scale'], 1)
+
+    def test_rejected_review_preserves_verified_erc_when_drc_never_ran(self):
+        self._final_attempt(incomplete=True)
+        job = studio_outputs.collect_outputs(self.run, self.out)
+        self.assertTrue((self.out / 'erc.json').exists())
+        self.assertFalse((self.out / 'drc.json').exists())
+        self.assertFalse(any(row['label'] == 'Open connections' for row in job['metrics']))
+        self.assertIn('DRC prerequisite failed', (self.out / 'checks.txt').read_text())
+
+    def test_unverified_or_mismatched_rejected_reports_leave_only_the_draft(self):
+        review = self._final_attempt()
+        verifier = self.verify.side_effect
+        self.verify.side_effect = ValueError('review changed')
+        for mode in ('refusal', 'stale-report', 'different-project'):
+            with self.subTest(mode=mode):
+                if mode == 'stale-report':
+                    self.verify.side_effect = verifier
+                    write_json(review / 'work/drc/drc.json', dict(violations=[]))
+                if mode == 'different-project':
+                    (review.parent / 'candidate/project/rc_filter.kicad_dru').write_text('changed rules')
+                out = self.root / mode
+                job = studio_outputs.collect_outputs(self.run, out)
+                self.assertEqual({p.name for p in out.iterdir()}, {'kicad-project.zip', 'checks.txt'})
+                self.assertTrue(any('Final check reports unavailable' in warning for warning in job['warnings']))
+                self.assertEqual({check['state'] for check in job['checks']}, {'unknown'})
+
+    def test_partial_brief_suppresses_manufacturing_even_after_technical_acceptance(self):
+        self._final_attempt(completed=True)
+        with patch.object(studio_outputs, '_manufacturing') as manufacture:
+            job = studio_outputs.collect_outputs(self.run, self.out, allow_fabrication=False)
+        manufacture.assert_not_called()
+        self.verify.assert_not_called()
+        self.assertFalse(job['bom'])
+        self.assertTrue(any('Draft' in row['label'] for row in job['files']))
+        self.assertEqual({p.name for p in self.out.iterdir()},
+                         {'kicad-project.zip', 'checks.txt', 'erc.json', 'drc.json'})
+        self.assertEqual(job['physical_obligations'], [dict(
+            id='bench-1', status='pending', criterion='Confirm actual header fit.',
+            procedure='Measure the assembled board.')])
+        text = (self.out / 'checks.txt').read_text()
+        self.assertIn('bench-1 (pending) — Confirm actual header fit.', text)
+        self.assertIn('Measure the assembled board.', text)
 
     def _package(self):
         attempt = retained_run.begin_stage(self.run, 'package')
