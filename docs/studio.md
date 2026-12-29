@@ -60,6 +60,8 @@ To build from a terminal, choose a new output directory each time.
     --resistance-ohm 4700 --capacitance-nf 47 --width-mm 34 --height-mm 22
 ```
 
+Use **Edit as new board** on a result to return to its original inputs. For a completed hand-assembly starter or generated board, **Edit local JSON copy** opens the saved circuit in the offline editor. This creates a new design when you build. The previous result and any comparisons against the original brief stay with the original build.
+
 Open a finished command-line run with `./studio --open "$HOME/first-filter"`. It appears in **Builds** for the current session. You can edit a copy without modifying the original. The `downloads/` directory contains the same project, previews and reports as Studio. Keep the enclosing directory for the design inputs, intermediate stages and logs. Builds opened through the browser live under `$XDG_DATA_HOME/agent-ee/studio` (normally `~/.local/share/agent-ee/studio`). Use `./studio --workspace DIR` to choose another location. Studio runs one build per workspace at a time.
 
 ## Change the circuit

@@ -483,6 +483,7 @@ li[data-state=pending] strong { color: var(--muted); font-weight: normal; }
 .duration { color: var(--muted); font: .8rem var(--mono); }
 #stages p { grid-column: 2 / -1; font-size: .87rem; }
 #job:has(#state[data-state=complete]) #job-actions { margin-top: auto; }
+#edit-json { margin-top: 6px; }
 #job-error { margin-top: 12px; white-space: pre-wrap; padding: 10px 12px; background: #fff1ee; border-radius: 7px; }
 .error, #bytes.error { color: #a73320; }
 .warning { color: #864b00; }

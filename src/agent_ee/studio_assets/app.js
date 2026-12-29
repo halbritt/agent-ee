@@ -1,4 +1,4 @@
-import { $, element, save } from './dom.js';
+import { $, element, localURL, save } from './dom.js';
 import { designEditor } from './design.js';
 import { showDraft, chooseCutoff } from './draft.js';
 import { showMedia, closeMedia, snapshot } from './preview.js';
@@ -223,6 +223,7 @@ function inputValues() {
 }
 
 const source = designEditor(() => api('starter', { values: inputValues() }), dialog, updateStart);
+$('parameters').addEventListener('input', () => source.invalidateStarter());
 $('choose-cutoff').onclick = () => chooseCutoff(dialog);
 
 function reset(job) {
@@ -365,6 +366,7 @@ editor.onsubmit = async (event) => {
   message('form-error', '');
   try {
     const job = await api('jobs', data);
+    if (data.mode === 'design') source.submitted(data.design);
     remember(job);
     location.hash = 'build/' + encodeURIComponent(job.id);
   } catch (error) {
@@ -406,6 +408,8 @@ function showJob(job, fresh) {
   $('cancel').disabled = job.state === 'cancelling';
   $('cancel').textContent = job.state === 'cancelling' ? 'Cancelling…' : 'Cancel build';
   $('edit').hidden = active(job);
+  $('edit-json').hidden = job.state !== 'complete' || job.mode === 'design' ||
+    job.output?.assembly !== 'hand' || !job.output.files?.some((item) => item.file === 'design.json');
   $('progress').hidden = !job.stages.length;
   // Leave the disclosure alone while polling so a reader can keep it open.
   if (fresh || changed) setProgressOpen();
@@ -475,14 +479,34 @@ $('cancel').onclick = async () => {
   timer = setTimeout(() => poll(id, false), 1600);
 };
 
-$('edit').onclick = () => {
+$('edit').onclick = () => source.replace(() => {
   reset(current);
   location.hash = '';
-};
-$('new').onclick = () => {
+});
+$('edit-json').onclick = () => source.replace(async () => {
+  const request = revision;
+  const file = current.output.files.find((item) => item.file === 'design.json');
+  const url = localURL(file);
+  $('edit-json').disabled = true;
+  try {
+    if (!url) throw new Error();
+    const result = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(30000)});
+    if (!result.ok) throw new Error();
+    const design = await result.text();
+    if (request !== revision) return;
+    reset({name: current.name, mode: 'design', design});
+    location.hash = '';
+  } catch {
+    if (request === revision) dialog('Design unavailable', element('p',
+      'Studio could not open the saved design. Check that the original download is still available.'));
+  } finally {
+    $('edit-json').disabled = false;
+  }
+});
+$('new').onclick = () => source.replace(() => {
   reset();
   location.hash = '';
-};
+});
 
 function loadError(error) {
   $('loading').hidden = false;

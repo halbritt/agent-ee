@@ -41,7 +41,7 @@ export function designSummary(design) {
 
 export function designEditor(readStarter, dialog, validityChanged) {
   const field = $('source');
-  let raw = '', baseline = '', revision = 0;
+  let raw = '', baseline = '', revision = 0, generated = false;
 
   function cursor() {
     const lines = field.value.slice(0, field.selectionStart).split('\n');
@@ -75,8 +75,9 @@ export function designEditor(readStarter, dialog, validityChanged) {
     validityChanged();
   }
 
-  function set(text) {
+  function set(text, fromStarter = false) {
     revision++;
+    generated = fromStarter;
     field.value = raw = baseline = text;
     field.scrollTop = field.scrollLeft = 0;
     field.setSelectionRange(0, 0);
@@ -85,13 +86,16 @@ export function designEditor(readStarter, dialog, validityChanged) {
 
   async function load() {
     const request = ++revision;
+    const hadStarter = generated;
+    if (!raw) generated = true;
     $('use-starter').disabled = true;
     $('source-status').textContent = 'Reading starter settings…';
     try {
       const design = await readStarter();
-      if (request === revision) set(JSON.stringify(design, null, 2) + '\n');
+      if (request === revision) set(JSON.stringify(design, null, 2) + '\n', true);
     } catch (error) {
       if (request === revision) {
+        generated = hadStarter;
         update();
         $('source-status').textContent = error.message;
         $('source-status').classList.add('error');
@@ -135,6 +139,7 @@ export function designEditor(readStarter, dialog, validityChanged) {
   };
   field.oninput = () => {
     revision++;
+    generated = false;
     raw = field.value;
     update();
   };
@@ -146,5 +151,10 @@ export function designEditor(readStarter, dialog, validityChanged) {
     }
   };
   $('save-design').onclick = () => save(new Blob([raw], { type: 'application/json' }), 'design.json');
-  return { set, load, replace, get value() { return raw; } };
+  return {
+    set, load, replace,
+    get value() { return raw; },
+    invalidateStarter() { if (generated) set(''); },
+    submitted(text) { if (text === raw) baseline = raw; },
+  };
 }

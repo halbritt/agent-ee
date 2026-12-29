@@ -200,6 +200,11 @@ def exercise(app, output, existing):
             page.get_by_role('button', name='Replace JSON').click()
             expect(page.locator('#start')).to_be_enabled()
             page.locator('[data-mode="starter"]').click()
+            page.locator('#value-resistance_ohm').fill('22000')
+            page.locator('[data-mode="design"]').click()
+            page.locator('#design-info .design-facts').wait_for()
+            assert json.loads(page.locator('#source').input_value())['parts']['R1']['value'] == '22k'
+            page.locator('#defaults').click()
             page.locator('#name').fill('Signal filter')
             page.screenshot(path=output / 'starter.png', full_page=True)
             page.locator('#start').click()
@@ -229,6 +234,12 @@ def exercise(app, output, existing):
             guide.close()
         page.reload()
         page.locator('#media[data-ready=true]').wait_for()
+        if not existing:
+            page.locator('#edit-json').click()
+            page.locator('#source').wait_for()
+            assert json.loads(page.locator('#source').input_value()) == json.loads(data['design.json'])
+            page.go_back()
+            page.locator('#media[data-ready=true]').wait_for()
         page.locator('#edit').click()
         page.locator('#drawing svg').wait_for()
         assert not external, external
