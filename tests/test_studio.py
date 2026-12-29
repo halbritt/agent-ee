@@ -364,7 +364,7 @@ class ToolchainTests(unittest.TestCase):
         commit = 'a' * 40
         router = 'b' * 40
         write_json(root / 'RELEASE.json', {'commit': commit})
-        tools = [dict(name='kicad-route', ok=True, version=router),
+        tools = [dict(name='kicad-route', ok=True, version=router, binary_sha256='f' * 64),
                  dict(name='scipy', ok=False, version='error')]
         with patch.object(generate.subprocess, 'run', side_effect=FileNotFoundError), \
                 patch.object(studio, 'toolchain', return_value=(tools, [])) as probe:
@@ -372,6 +372,7 @@ class ToolchainTests(unittest.TestCase):
             probe.assert_called_once_with(full_revision=True)
             self.assertIn(commit, text)
             self.assertIn('kicad-route ' + router, text)
+            self.assertIn('binary SHA-256 ' + 'f' * 64, text)
             self.assertNotIn('scipy', text)
             self.assertNotIn('author', text)
             write_json(root / 'RELEASE.json', {'commit': 'invalid'})
@@ -387,9 +388,12 @@ class ToolchainTests(unittest.TestCase):
         host = {name: dict(path='/usr/bin/' + name, sha256='abc', version_output='10.0.9', exit_code=0)
                 for name in ('kicad-cli', 'pcbnew', 'python3', 'ngspice', 'bwrap', 'kicad-route', 'agent-ee-placement')}
         sandbox = dict(ngspice='/usr/bin/ngspice', pcbnew='10.0.9', numpy='2.2', scipy_error='missing solver')
+        host['kicad-route']['engine_sha256'] = 'f' * 64
         with patch.object(cli, 'tool_report', return_value=dict(prerequisites=host)), \
                 patch.object(studio, '_sandbox_tools', return_value=sandbox):
-            rows, missing = studio.toolchain()
+            rows, missing = studio.toolchain(full_revision=True)
+        hashes = {r['name']: r['binary_sha256'] for r in rows if 'binary_sha256' in r}
+        self.assertEqual(hashes, {'agent-ee-placement': 'abc', 'kicad-route': 'f' * 64})
         self.assertIn('kicad-cli', missing)
         self.assertIn('scipy', missing)
         self.assertNotIn('numpy', missing)

@@ -24,7 +24,8 @@ def launch(app, output, existing):
     # Keep the usual host and home, but a checkout override must never mask a
     # missing installation component. No model is enabled for this check.
     env = {key: value for key, value in os.environ.items() if key not in (
-        'PYTHONPATH', 'AGENT_EE_RUST_PLANNER', 'AGENT_EE_KICAD_ROUTE_CHECKOUT')}
+        'PYTHONPATH', 'AGENT_EE_RUST_PLANNER', 'AGENT_EE_KICAD_ROUTE_CHECKOUT',
+        'AGENT_EE_KICAD_ROUTE_ENGINE', 'KICAD_ROUTE_ENGINE_BIN')}
     argv = [str(app / 'studio'), '--no-browser', '--workspace', str(output / 'New designs')]
     if existing:
         argv += ['--open', str(existing)]
@@ -161,6 +162,10 @@ def inspect(page, project, output):
 def exercise(app, output, existing):
     output.mkdir(mode=0o700, parents=True)
     release = json.loads((app / 'RELEASE.json').read_text())
+    for binary in (app / 'build/placement-engine/agent-ee-placement',
+                   app / 'crates/kicad-route/rust-engine/target/release/kicad-route-engine'):
+        assert os.access(binary, os.X_OK) and not binary.is_symlink(), binary
+        assert hashlib.sha256(binary.read_bytes()).hexdigest() == release['engines'][binary.name], binary
     errors, external = [], []
     with launch(app, output, existing) as url, sync_playwright() as driver:
         browser = driver.chromium.launch()
@@ -221,6 +226,8 @@ def exercise(app, output, existing):
             assert 'all-files.zip' in data
             for key in ('commit', 'kicad_route'):
                 assert release[key] in data['versions.txt'].decode(), key
+            for binary, checksum in release['engines'].items():
+                assert checksum in data['versions.txt'].decode(), binary
             page.locator('[data-tab="parts"]').click()
             assert download(page, page.locator('#parts a[download="assembly.html"]')) == data['assembly.html']
             guide = browser.new_page(viewport={'width': 930, 'height': 1040})

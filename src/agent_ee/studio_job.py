@@ -92,7 +92,10 @@ def _build_versions(author):
     if author:
         lines.append(f'Design author {author}')
     tools, _ = toolchain(full_revision=True)
-    lines += [f"{row['name']} {row['version']}" for row in tools if row['version'] and row['ok']]
+    for row in tools:
+        if row['version'] and row['ok']:
+            binary = row.get('binary_sha256')
+            lines.append(f"{row['name']} {row['version']}" + (f' (binary SHA-256 {binary})' if binary else ''))
     return '\n'.join(lines) + '\n'
 
 

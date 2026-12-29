@@ -152,6 +152,8 @@ def toolchain(*, full_revision=False):
         if name == 'pcbnew' and sandbox and version != sandbox.get('pcbnew'):
             ok, error = False, sandbox.get('pcbnew_error', 'KiCad Python versions differ inside the sandbox.')
         add(name, ok, version, f'{hint} {error}'.strip())
+        if full_revision and name in ('agent-ee-placement', 'kicad-route'):
+            rows[-1]['binary_sha256'] = check.get('engine_sha256' if name == 'kicad-route' else 'sha256')
     libraries = Path('/usr/share/kicad')
     for name, package in [('symbols', 'kicad-symbols'), ('footprints', 'kicad-footprints'), ('3dmodels', 'kicad-packages3d')]:
         add(f'KiCad {name}', (libraries / name).is_dir(), '', f'Install {package}.')
