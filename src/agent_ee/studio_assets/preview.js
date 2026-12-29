@@ -3,10 +3,20 @@ import { $, localURL } from './dom.js';
 const scene = $('scene');
 const status = $('media-status');
 const labels = {
-  model: '3D', perspective: 'Render', front: 'Top', back: 'Bottom',
+  model: '3D', perspective: 'Render', nets: 'Nets', front: 'Top', back: 'Bottom',
   schematic: 'Schematic', copper_front: 'Front copper', copper_back: 'Back copper',
 };
-let selected, controller, controls;
+let selected, controller, controls, netView;
+export const hasNets = () => !!netView;
+
+// Both BOM references and DRC coordinates resolve against the saved PCB.
+export function inspectNet(target) {
+  if (!netView) return;
+  if (selected === netView.url && controls?.locate) controls.locate(target);
+  else inspect(netView, target);
+  $('viewport').focus({ preventScroll: true });
+  $('media').scrollIntoView({ block: 'start' });
+}
 const zoom = (factor) => controls?.zoom(factor);
 const fit = () => controls?.fit();
 export const snapshot = () => controls?.snapshot?.();
@@ -97,18 +107,19 @@ function reset() {
   controller?.abort();
   scene.replaceChildren();
   controls = undefined;
-  $('snapshot').hidden = true;
+  $('snapshot').hidden = $('net-panel').hidden = true;
+  $('media').classList.remove('nets');
   for (const id of ['zoom-in', 'zoom-out', 'fit-view']) $(id).disabled = true;
   $('guide').textContent = '';
   $('media').dataset.ready = 'false';
 }
 
-async function inspect(view) {
+async function inspect(view, target) {
   reset();
   selected = view.url;
   controller = new AbortController();
   const { signal } = controller;
-  const model = view.key === 'model';
+  const model = view.key === 'model', nets = view.key === 'nets';
   for (const button of $('views').children) {
     button.setAttribute('aria-pressed', String(button.dataset.view === view.key));
   }
@@ -128,6 +139,10 @@ async function inspect(view) {
       const { display } = await import('./model.js');
       if (signal.aborted) return;
       viewer = await display(scene, view.url, signal, fail);
+    } else if (nets) {
+      const { display } = await import('./nets.js');
+      if (signal.aborted) return;
+      viewer = await display(scene, view.url, signal, target);
     } else {
       viewer = await picture(view, signal);
     }
@@ -136,18 +151,21 @@ async function inspect(view) {
     $('snapshot').hidden = !model;
     status.hidden = true;
     $('guide').textContent = model ? 'Drag to orbit · Scroll to zoom · Right-drag to pan'
+      : nets ? 'Top view · Pad centers, traces and vias · Pours hidden'
       : view.key.startsWith('copper') ? 'Board coordinates, viewed from above' : 'Zoom in, then drag to pan';
     for (const id of ['zoom-in', 'zoom-out', 'fit-view']) $(id).disabled = false;
     $('media').dataset.ready = 'true';
   } catch (error) {
-    fail(model ? '3D view unavailable. ' + error.message : 'This image could not load. Try another view or download the file.');
+    fail(model ? '3D view unavailable. ' + error.message
+      : nets ? 'Net geometry unavailable. Try another view or download the saved board.'
+      : 'This image could not load. Try another view or download the file.');
   }
 }
 
 export function closeMedia() {
   expand(false);
   reset();
-  selected = undefined;
+  selected = netView = undefined;
   $('views').replaceChildren();
   $('media').hidden = true;
 }
@@ -159,6 +177,7 @@ export function showMedia(output) {
     const url = localURL(file);
     if (url) views.push({ key, label, file, url });
   }
+  netView = views.find((v) => v.key === 'nets');
   if (!views.length) {
     if (selected) closeMedia();
     return false;
