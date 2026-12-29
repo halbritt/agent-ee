@@ -20,7 +20,7 @@
     <symbol id="board" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h4v4H7zM15 8h2m-2 4h2M7 16h10"/></symbol>
     <symbol id="note" viewBox="0 0 24 24"><path d="m16 5 3 3m-15 8L17 3a2 2 0 0 1 3 3L7 19l-4 1zM12 20h9"/></symbol>
     <symbol id="circuit" viewBox="0 0 24 24"><path d="M2 8h4l1-3 2 6 2-6 2 6 1-3h8m-5 0v6m-4 0h8m-8 3h8m-4 0v4"/></symbol>
-    <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M4 6h4l2-3h4l2 3h4a2 2 0 0 1 2 2v11H2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12.5" r="3.5"/></symbol>
     <symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
     <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></symbol>
     <symbol id="alert" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/></symbol>
@@ -91,6 +91,7 @@
           <button id="save-brief" type="button" class="quiet"><svg aria-hidden="true"><use href="#get"/></svg>Save brief</button>
         </div>
         <div class="submit">
+          <div id="busy" class="notice" hidden></div>
           <div id="blocking" class="notice" hidden></div>
           <p id="form-error" role="alert" class="error" hidden></p>
           <button class="primary wide" id="start">Build board<svg aria-hidden="true"><use href="#right"/></svg></button>
@@ -132,10 +133,10 @@
           <div id="example">
             <h3>Example brief</h3>
             <dl>
-              <div><dt>Function</dt><dd>Make a 3.3 V power indicator with a green LED and a series resistor for 2 mA nominal current.</dd></div>
-              <div><dt>Connections</dt><dd>Use a vertical two-pin header at 2.54 mm pitch for power and ground.</dd></div>
-              <div><dt>Layout</dt><dd>Use a 25 × 15 mm two-layer board. Place the header on the left edge and label the polarity.</dd></div>
-              <div><dt>Checks</dt><dd>Check the input polarity and measure the LED current after assembly.</dd></div>
+              <div><dt>Function</dt><dd>Divide a 0–3.3 V signal with two 10 kΩ resistors in series from input to ground. Take the output from their midpoint.</dd></div>
+              <div><dt>Connections</dt><dd>Put a two-pin 2.54 mm header at each end, input on the left and output on the right. Use pin 1 for signal and pin 2 for ground.</dd></div>
+              <div><dt>Layout</dt><dd>Use a 30 × 18 mm two-layer board for hand assembly. Use 0805 resistors and label both headers.</dd></div>
+              <div><dt>Checks</dt><dd>Measure the unloaded output after assembly. Expect 1.65 V nominal for a 3.3 V input.</dd></div>
             </dl>
             <button id="use-example" class="border"><svg aria-hidden="true"><use href="#note"/></svg>Use example</button>
           </div>
@@ -168,13 +169,14 @@
             <button id="expand-view" aria-pressed="false" title="Expand view" aria-label="Expand view"><svg aria-hidden="true"><use href="#expand"/></svg></button>
           </div>
         </div>
-        <div id="viewport" tabindex="0" role="group" aria-label="Saved view. Use plus or minus to zoom and F to fit.">
+        <div id="viewport" tabindex="0" role="group" aria-label="Saved view. Plus or minus to zoom, F to fit. Arrow keys move a zoomed image or rotate the model.">
           <div id="scene"></div>
           <p role="status" id="media-status"></p>
         </div>
         <div class="media-footer">
           <span id="guide"></span>
           <div class="actions" role="group" aria-label="Zoom">
+            <button id="snapshot" title="Save 3D view as PNG" aria-label="Save 3D view as PNG" hidden><svg aria-hidden="true"><use href="#camera"/></svg></button>
             <button id="zoom-out" title="Zoom out (-)" aria-label="Zoom out"><svg aria-hidden="true"><use href="#minus"/></svg></button>
             <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg aria-hidden="true"><use href="#plus"/></svg></button>
             <button id="fit-view" title="Fit view (F)" aria-label="Fit view"><svg aria-hidden="true"><use href="#fit"/></svg></button>

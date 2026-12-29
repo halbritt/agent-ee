@@ -1,5 +1,5 @@
 import { showDraft } from './draft.js';
-import { showMedia, closeMedia } from './preview.js';
+import { showMedia, closeMedia, snapshot } from './preview.js';
 import { renderReport } from './report.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +10,7 @@ const titles = {
   cancelled: 'Cancelled', failed: 'Build failed', complete: 'Build complete',
 };
 const active = (job) => ['queued', 'cancelling', 'running'].includes(job.state);
-let config, current, timer, mode = 'starter', plan = 'outline';
+let config, current, timer, activeTimer, mode = 'starter', plan = 'outline';
 let loading = false, posting = false, revision = 0;
 
 function element(tag, text, className) {
@@ -115,7 +115,25 @@ function applyHealth() {
     link.onclick = toolchain;
     $('blocking').append('Setup is incomplete. ', link);
   }
-  $('start').disabled = posting || !config.ready || (mode === 'prose' && !config.prose);
+  const busy = config.jobs.find(active);
+  $('busy').hidden = !busy;
+  clearTimeout(activeTimer);
+  if (busy && !$('editor').hidden) {
+    const link = element('a', 'View progress', 'quiet');
+    link.href = '#build/' + encodeURIComponent(busy.id);
+    $('busy').replaceChildren('Building ' + busy.name + '. ', link);
+    // Let the user prepare the next design while the single worker is busy.
+    activeTimer = setTimeout(async () => {
+      const request = revision;
+      try {
+        const job = await api('jobs/' + encodeURIComponent(busy.id));
+        if (request === revision) remember(job);
+      } catch {
+        if (request === revision) message('form-error', 'Could not check the running build. Open Builds to refresh.');
+      }
+    }, 4000);
+  }
+  $('start').disabled = posting || !!busy || !config.ready || (mode === 'prose' && !config.prose);
 }
 
 async function refreshConfig(next) {
@@ -154,6 +172,12 @@ function configure() {
     if (spec.unit) group.append(element('span', spec.unit));
     label.append(group);
     if (spec.help) label.append(element('small', spec.help));
+    else if (spec.min != null && spec.max != null) {
+      const format = (n) => n.toLocaleString('en-US');
+      const range = format(spec.min) + '–' + format(spec.max) + ' ' + (spec.unit || '');
+      control.title = range;
+      control.setAttribute('aria-description', 'Range ' + range);
+    }
     return label;
   });
   $('parameters').replaceChildren(...fields);
@@ -180,7 +204,7 @@ function switchMode(nextMode) {
   if (nextMode !== mode) {
     const name = $('name');
     if (nextMode === 'prose' && name.value === config.starter.title) name.value = 'Untitled board';
-    if (nextMode === 'starter' && name.value === 'Untitled board') name.value = config.starter.title;
+    if (nextMode === 'starter' && ['Untitled board', 'Signal divider'].includes(name.value)) name.value = config.starter.title;
   }
   mode = nextMode;
   const prose = mode === 'prose';
@@ -231,7 +255,7 @@ $('use-example').onclick = () => {
   if ($('requirements').value.trim()) return;
   const paragraphs = [...document.querySelectorAll('#example dd')];
   $('requirements').value = paragraphs.map((p) => p.textContent).join('\n\n');
-  if ($('name').value === 'Untitled board') $('name').value = 'Power indicator';
+  if ($('name').value === 'Untitled board') $('name').value = 'Signal divider';
   updateDesign();
   $('requirements').focus();
 };
@@ -242,6 +266,17 @@ function save(blob, filename) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+
+$('snapshot').onclick = async () => {
+  try {
+    const image = await snapshot();
+    if (!image) throw new Error();
+    save(image, 'board-view.png');
+    live('Saved the current 3D view as a PNG.');
+  } catch {
+    dialog('Snapshot unavailable', element('p', 'Reopen the 3D view and try again.'));
+  }
+};
 
 $('save-brief').onclick = () => save(new Blob([$('requirements').value],
   { type: 'text/plain;charset=utf-8' }), 'REQUIREMENTS.md');
@@ -333,8 +368,7 @@ function showJob(job, fresh) {
   $('cancel').textContent = job.state === 'cancelling' ? 'Cancelling…' : 'Cancel build';
   $('edit').hidden = active(job);
   one('.timeline').hidden = !job.stages.length;
-  // Update each stage in place so expanded diagnostics and keyboard focus
-  // survive a poll, even on long placement and routing runs.
+  // Update each stage in place so polling preserves keyboard focus.
   if (fresh) $('stages').replaceChildren();
   job.stages.forEach((stage, index) => {
     let row = $('stages').children[index];
@@ -354,11 +388,12 @@ function showJob(job, fresh) {
   });
   live(titles[job.state] + ' ' + job.name + ' ' + $('description').textContent);
   const media = showMedia(job.output);
-  $('draft').hidden = $('response').hidden = $('advice').hidden = true;
   if (!media && active(job)) {
-    showDraft(config.starter, job.values || {}, job.mode, plan, true, true);
-    $('response').hidden = $('advice').hidden = true;
-  }
+    if (fresh || $('draft').hidden) {
+      showDraft(config.starter, job.values || {}, job.mode, plan, true, true);
+      $('response').hidden = $('advice').hidden = true;
+    }
+  } else $('draft').hidden = $('response').hidden = $('advice').hidden = true;
   renderReport(job, config.starter, fresh);
 }
 
@@ -417,6 +452,7 @@ function loadError(error) {
 function navigate() {
   if (!config) return;
   clearTimeout(timer);
+  clearTimeout(activeTimer);
   revision++;
   closeMedia();
   current = undefined;
@@ -428,6 +464,9 @@ function navigate() {
     $('editor').hidden = $('workspace').hidden = true;
     $('new').hidden = false;
     $('loading').hidden = false;
+    one('#loading p').textContent = 'Opening build…';
+    one('#loading .spinner').hidden = false;
+    one('#loading button').hidden = true;
     try {
       poll(decodeURIComponent(hash.slice(6)), true);
     } catch (error) {
@@ -438,6 +477,7 @@ function navigate() {
     $('editor').hidden = $('workspace').hidden = false;
     $('results').hidden = true;
     document.title = 'Studio · agent-ee';
+    applyHealth();
     updateDesign();
     window.scrollTo(0, 0);
   }

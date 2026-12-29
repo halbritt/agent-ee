@@ -72,13 +72,14 @@ function outline(width, height) {
       ${box(0, 0, 0, w, h, 1.2, ['url(#mask)', '#b2a15e', '#8d804f'])}
       ${box(0, 0, 0, w, h, .17, ['url(#mask)', '#72d5b1', '#54a989'])}
       <g transform="${plane(0, 0)}">
-        <path class="silk" d="M1 3V1h2m${w-6} 0h2v2m0 ${h-6}v2h-2M3 ${h-1}H1v-2"/>
         <g class="board-text" font-size="1">
           <text x="${w/2}" y="2.3">RC LPF</text>
-          <text x="2.5" y="${ground + 2.6}">J1</text>
-          <text x="${w-2.5}" y="${ground + 2.6}">J2</text>
-          <text x="2.5" y="${ground + 3.8}">IN</text>
-          <text x="${w-2.5}" y="${ground + 3.8}">OUT</text>
+          <text x="3" y="${signal - 3.7}">IN</text>
+          <text x="${w-2}" y="${signal - 3.7}">OUT</text>
+          <text x="2.5" y="${ground + 3.2}">GND</text>
+          <text x="${w-2.5}" y="${ground + 3.2}">GND</text>
+          <text x="2.5" y="${ground + 4.35}">J1</text>
+          <text x="${w-2.5}" y="${ground + 4.35}">J2</text>
           <text x="${rx}" y="${signal-1.3}">R1</text>
           <text x="${cx+2}" y="${h/2}">C1</text>
         </g>
@@ -111,6 +112,10 @@ function circuit(r, c) {
     </g>
     <g class="node"><circle cx="470" cy="118" r="6"/><circle cx="470" cy="272" r="6"/><circle cx="390" cy="272" r="6"/></g>
     <text x="90" y="64">J1</text><text x="690" y="64">J2</text>
+    <g class="pins">
+      <text x="90" y="125">1</text><text x="690" y="125">1</text>
+      <text x="90" y="279">2</text><text x="690" y="279">2</text>
+    </g>
     <text x="154" y="102">IN</text><text x="609" y="102">OUT</text>
     <text x="287" y="68">R1 · ${r}</text><text x="594" y="205">C1 · ${c}</text>
     <text x="390" y="356">GND</text>

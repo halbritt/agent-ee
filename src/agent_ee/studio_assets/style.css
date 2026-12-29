@@ -229,6 +229,7 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 }
 .schematic { max-width: 920px; }
 .schematic text { fill: #e2f4ef; font-size: 21px; }
+.schematic .pins text { fill: #ffd38b; font-size: 18px; }
 .schematic .wire { stroke: #67dfbf; }
 .schematic .node { fill: #67dfbf; }
 .schematic .part { stroke: #ffd38b; }
@@ -295,7 +296,7 @@ li[data-state=pending] strong { color: var(--muted); font-weight: normal; }
 .error, #bytes.error { color: #a73320; }
 .warning { color: #864b00; }
 .notice { font-size: .92rem; color: #724500; background: #fff4df; padding: 12px; border-radius: 8px; overflow-wrap: anywhere; }
-.notice button, button.attention { font-size: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 1px 4px; }
+.notice button, .notice a, button.attention { font-size: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 1px 4px; }
 button.attention { color: #854a00; margin-top: 8px; font-size: .93rem; }
 #results { padding: 0 var(--edge) 30px; }
 .tabs { display: flex; flex-wrap: wrap; align-items: stretch; gap: 3px 22px; border-bottom: 1px solid var(--line); }
@@ -331,6 +332,11 @@ button.attention { color: #854a00; margin-top: 8px; font-size: .93rem; }
 .native .check p { margin: 0; }
 .native details, .native button, .native a { margin-top: 12px; }
 .native .state { text-transform: capitalize; }
+.physical { margin-top: 20px; }
+.requirement { margin-top: 10px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.requirement summary { cursor: pointer; font-size: .96rem; overflow-wrap: anywhere; }
+.requirement code { display: inline-block; max-width: 100%; background: #edf5f3; color: #176254; border-radius: 5px; font: .84rem var(--mono); padding: 3px 6px; margin: 8px 6px 2px 0; overflow-wrap: anywhere; }
+.requirement p { margin-top: 5px; }
 .table-scroll { margin-top: 14px; overflow: auto; }
 table { width: 100%; text-align: left; font-size: .92rem; border-collapse: collapse; }
 th, td { padding: 10px; min-width: 66px; max-width: 300px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
