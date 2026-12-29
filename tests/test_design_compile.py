@@ -833,6 +833,7 @@ class DesignCompileTests(unittest.TestCase):
         root = self.root / "bundle/inputs"
         pro = json.loads((root / "project/owned.kicad_pro").read_bytes())
         default = pro["net_settings"]["classes"][0]
+        self.assertEqual(default["wire_width"], 6)  # mils on the schematic
         self.assertEqual(default["clearance"], 0.1)
         self.assertEqual(default["track_width"], 0.2)
         derivation = json.loads((root / "project-rule-derivation.json").read_bytes())

@@ -546,6 +546,10 @@ witness never proves omitted behavior.
 
 ## Capture and compilation
 
+Generated projects set a 6 mil (0.1524 mm) schematic wire width in the Default
+net class so connected wires stay visible when printed or exported to PDF.
+PCB track widths use separate millimetre settings and fabrication checks.
+
 Supplier capture downloads exact JLC stock responses, datasheets, supplier component
 records and models. [Datasheet sources](#datasheet-sources) gives the order of
 datasheet sources, the optional declared source, and the refusal for a part

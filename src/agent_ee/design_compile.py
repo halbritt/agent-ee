@@ -596,6 +596,9 @@ def envelope(design, root):
             classes=[
                 dict(
                     name="Default",
+                    # KiCad stores schematic wire widths in mils. An omitted
+                    # width can plot as a nearly invisible hairline (10.0.9).
+                    wire_width=6,
                     **routing,
                 )
             ],
