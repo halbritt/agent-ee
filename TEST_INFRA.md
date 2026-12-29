@@ -78,5 +78,11 @@ The files are grouped in five tiers:
 The number of tests changes; count them with `python3 -m pytest tests/e2e/ --collect-only -q`.
 
 ## Isolation and skips
-- Tests are self-contained using isolated temporary directories and synthetic mock fixtures (`e2e_common.py`).
+- Most tests use isolated temporary directories and synthetic fixtures (`e2e_common.py`).
+- The strict Rust placement regression requires the retained native problem. Set
+  `AGENT_EE_515_E2E_PROBLEM` to the original file. The end-to-end test also checks
+  `build/agent545/retained-problem.json` in the current or primary checkout.
+  Rust verifies its SHA-256. This private benchmark input stays out of the
+  release. To test the shipped workflow on a fresh checkout, use
+  `mise run test:studio` after building the engines.
 - A test whose module is absent skips instead of failing. A skip is not a pass.

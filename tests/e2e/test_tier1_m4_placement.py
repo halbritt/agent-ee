@@ -8,6 +8,7 @@ Features covered:
 """
 import ast
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -19,11 +20,22 @@ class TestTier1RustEngineCleanup(unittest.TestCase):
 
     def test_cargo_test_placement_engine_passes(self):
         """Cargo test suite in crates/placement-engine passes completely."""
+        env = os.environ.copy()
+        # The retained native problem is private test data. Linked worktrees
+        # share the main checkout's copy. Rust checks the exact file digest.
+        if 'AGENT_EE_515_E2E_PROBLEM' not in env:
+            fixture = Path('build/agent545/retained-problem.json')
+            if not fixture.is_file() and Path('.git').is_file():
+                common = subprocess.check_output(
+                    ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], text=True, timeout=10)
+                fixture = Path(common.strip()).parent / fixture
+            if fixture.is_file():
+                env['AGENT_EE_515_E2E_PROBLEM'] = str(fixture.resolve())
         res = subprocess.run(
-            ["cargo", "test", "--manifest-path", "crates/placement-engine/Cargo.toml", "--", "--nocapture"],
-            capture_output=True, text=True
+            ["cargo", "test", "--locked", "--manifest-path", "crates/placement-engine/Cargo.toml", "--", "--nocapture"],
+            env=env, capture_output=True, text=True
         )
-        self.assertEqual(res.returncode, 0, f"cargo test failed:\n{res.stderr}")
+        self.assertEqual(res.returncode, 0, f"cargo test failed:\n{res.stdout}\n{res.stderr}")
 
     def test_rust_engine_zero_acquisition_identifiers(self):
         """Rust placement engine source contains zero acquisition_ identifiers."""
