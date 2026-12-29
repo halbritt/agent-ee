@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 from urllib.parse import urlsplit
 import zipfile
 
@@ -81,13 +82,55 @@ def verify_files(page, project):
     assert required <= data.keys(), sorted(required - data.keys())
     assert data['board.glb'].startswith(b'glTF')
     assert data['schematic.pdf'].startswith(b'%PDF-')
-    assert json.loads(data['drc.json'])['unconnected_items'] == []
+    for key in ('violations', 'unconnected_items', 'schematic_parity'):
+        assert json.loads(data['drc.json'])[key] == []
+    assert all(not sheet['violations'] for sheet in json.loads(data['erc.json'])['sheets'])
+    with zipfile.ZipFile(io.BytesIO(data['manufacturing.zip'])) as package:
+        for name in ('bom.csv', 'cpl.csv', 'gerbers.zip'):
+            assert package.read(name) == data[name], name
     if 'all-files.zip' in data:
         with zipfile.ZipFile(io.BytesIO(data['all-files.zip'])) as all_files:
             assert set(all_files.namelist()) == set(data) - {'all-files.zip'}
             assert all(all_files.read(name) == data[name] for name in all_files.namelist())
     print(f'Checked all {len(files)} downloads against their saved hashes.', flush=True)
     return data
+
+
+def check_extracted_project(app, output, data):
+    """Reopen the actual download in a fresh, read-only KiCad sandbox."""
+    sys.path.insert(0, str(app / 'src'))
+    try:
+        from agent_ee import checks, native_run
+    finally:
+        sys.path.pop(0)
+    assert Path(native_run.__file__).resolve().is_relative_to(app / 'src')
+    folder = output / 'Reopened board'
+    folder.mkdir()
+    with zipfile.ZipFile(io.BytesIO(data['kicad-project.zip'])) as project:
+        project.extractall(folder)
+    (pro,) = folder.rglob('*.kicad_pro')
+    stem = Path('/candidate') / pro.relative_to(folder)
+    commands = {
+        'erc': ['kicad-cli', 'sch', 'erc', '--format', 'json', '--severity-all', '--units', 'mm',
+                '-o', '/work/erc.json', str(stem.with_suffix('.kicad_sch'))],
+        'drc': native_run.drc_argv(stem.with_suffix('.kicad_pcb'), '/work/drc.json',
+                                   parity=True, refill=True, units='mm'),
+    }
+    for kind, command in commands.items():
+        work = output / ('reopened-' + kind)
+        execution = native_run.run(native_run.Intent(kind, command, timeout=180, log_bytes=4 * 1024 * 1024),
+                                   inputs=folder, work=work)
+        console = (execution.stdout + execution.stderr).decode(errors='replace')
+        assert execution['execution'] == 'ok' and execution['exit_code'] == 0, (kind, console[-500:])
+        report = json.loads((work / (kind + '.json')).read_text())
+        assert report['kicad_version'] == json.loads(data[kind + '.json'])['kicad_version']
+        if kind == 'erc':
+            assert len(report['sheets']) == 1 and not report['sheets'][0]['violations'], report
+        else:
+            assert not checks.PARITY_SKIP_RE.search(console), console
+            for key in ('violations', 'unconnected_items', 'schematic_parity'):
+                assert report[key] == [], report[key]
+    print('Extracted project passed fresh ERC, zone refill, DRC and schematic parity.', flush=True)
 
 
 def inspect(page, project, output):
@@ -272,6 +315,7 @@ def exercise(app, output, existing):
         assert not errors, errors
         browser.close()
     print('The board reopened after refresh and the page made only local requests.', flush=True)
+    check_extracted_project(app, output, data)
 
 
 if __name__ == '__main__':

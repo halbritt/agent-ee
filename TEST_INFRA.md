@@ -18,6 +18,8 @@ On the shared host, run it through `mise run host:exec -- --timeout 75m --`
 with the path to that Python. The test builds the default filter in Chromium,
 checks every download against the run, opens the native views and the interactive
 model, matches net totals to saved board measurements, and checks a reload.
+It extracts the downloaded project into a fresh directory and repeats KiCad
+ERC and DRC with zone refill and schematic parity in an isolated sandbox.
 It leaves the project and screenshots inside the output directory. Pass
 `--open path/to/finished-starter` to inspect a saved run without rebuilding it.
 The check never enables a subscription.
