@@ -20,7 +20,7 @@ You can launch **agent-ee Studio** from the desktop after installation. In the e
 
 ### Run from a folder
 
-The tarball contains the same program, placement engine and router. It uses your installed electronics tools.
+The tarball contains the same program, placement engine and router. It uses your installed electronics tools. The native engines need x86-64 Linux with glibc 2.39 or newer. Run `getconf GNU_LIBC_VERSION` to check your system.
 
 On a Linux system with KiCad **10** packages available, install the following dependencies. On Ubuntu the package names are
 

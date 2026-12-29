@@ -42,9 +42,12 @@ def environment(root):
     for key in list(env):
         if key == 'RUSTFLAGS' or key.startswith(('CARGO_PROFILE_', 'CARGO_BUILD_', 'CARGO_TARGET_')):
             env.pop(key)
+    cargo_home = Path(env.get('CARGO_HOME') or Path.home() / '.cargo').expanduser().resolve()
+    flags = ['-Ctarget-cpu=x86-64', f'--remap-path-prefix={cargo_home}=/opt/cargo',
+             f'--remap-path-prefix={root}=/opt/agent-ee']
     env.update(RUSTC='rustc', RUSTDOC='rustdoc',
                RUSTC_WRAPPER='', RUSTC_WORKSPACE_WRAPPER='', CARGO_INCREMENTAL='0',
-               CARGO_ENCODED_RUSTFLAGS='-Ctarget-cpu=x86-64\x1f--remap-path-prefix=' + str(root) + '=/opt/agent-ee')
+               CARGO_ENCODED_RUSTFLAGS='\x1f'.join(flags))
     return env
 
 

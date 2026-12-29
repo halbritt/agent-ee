@@ -86,7 +86,12 @@ def write_archive(target, prefix, epoch, files, extra):
                 path = ROOT / rel
                 if not path.is_file() or path.is_symlink() or path.resolve() != path:
                     raise ValueError(f'Expected a regular file at {rel}')
-                add(rel, path.read_bytes(), 0o755 if path.stat().st_mode & 0o111 else 0o644)
+                data = path.read_bytes()
+                if rel in (PLANNER, ROUTER):
+                    for directory in (ROOT, Path.home()):
+                        if directory.parent != directory and os.fsencode(directory) + b'/' in data:
+                            raise ValueError(f'Rebuild {rel.name} to remove local build paths before packaging.')
+                add(rel, data, 0o755 if path.stat().st_mode & 0o111 else 0o644)
             for name, data in sorted(extra.items()):
                 add(name, data, 0o644)
 

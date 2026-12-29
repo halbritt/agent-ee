@@ -27,6 +27,7 @@ def router_revision():
 def build_router(cache, offline=False):
     revision = router_revision()
     env = placement.environment(ROOT)
+    env['RUSTC_WORKSPACE_WRAPPER'] = str(ROOT / 'scripts/router-rustc.sh')
     tools = placement.toolchain(env)
     print(f"Building kicad-route {revision} with {tools['cargo']}", flush=True)
 

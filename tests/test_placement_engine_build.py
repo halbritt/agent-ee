@@ -106,11 +106,14 @@ class PlacementEngineBuildTest(unittest.TestCase):
 
     def test_build_flags_override_inherited_cpu_selection(self):
         with mock.patch.dict(os.environ, {'RUSTFLAGS': '-Ctarget-cpu=native',
+                                          'CARGO_HOME': str(self.root / 'cargo cache'),
                                           'CARGO_ENCODED_RUSTFLAGS': '-Ctarget-cpu=native'}):
             env = build.environment(self.root)
         self.assertNotIn('RUSTFLAGS', env)
         self.assertNotIn('native', env['CARGO_ENCODED_RUSTFLAGS'])
         self.assertIn('-Ctarget-cpu=x86-64', env['CARGO_ENCODED_RUSTFLAGS'])
+        self.assertIn(f'--remap-path-prefix={self.root}/cargo cache=/opt/cargo',
+                      env['CARGO_ENCODED_RUSTFLAGS'].split('\x1f'))
 
 
 class PlacementEngineImageTest(unittest.TestCase):

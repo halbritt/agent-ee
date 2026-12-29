@@ -13,6 +13,16 @@ with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_local_paths_in_engine_binaries_block_a_public_archive(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        with patch.object(release, 'ROOT', root):
+            for rel in (release.PLANNER, release.ROUTER):
+                path = root / rel
+                path.parent.mkdir(parents=True)
+                path.write_bytes(str(root / 'local/file.rs').encode())
+                with self.assertRaisesRegex(ValueError, 'local build paths'):
+                    release.write_archive(root / 'app.tar.gz', 'app', 0, [rel], {})
+
     def test_manifest_covers_the_runtime_without_private_work_or_benchmark_inputs(self):
         files = {p.as_posix() for p in release.release_files()}
         self.assertTrue({'studio', 'bin/agent-ee', 'src/agent_ee/studio_assets/index.html',
