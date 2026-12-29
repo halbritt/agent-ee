@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from agent_ee.acquisition import placement as repair
 from agent_ee import placement_job as job
+from agent_ee.kicad_route_attempt import bundled_router
 from owner_fixture import owner_bound
 from toolchain import require_kicad_route
 
@@ -105,8 +106,9 @@ class ProposalTests(unittest.TestCase):
         original = copy.deepcopy((problem, diagnostic))
         checkout = require_kicad_route()
         runtime = job._acquisition_solver(checkout, {'operation': 'identity'}, clock=job.Clock(30))
+        python = '/usr/bin/python3' if bundled_router(checkout) else checkout / '.venv-krt/bin/python'
         installed = subprocess.check_output([
-            checkout / '.venv-krt/bin/python', '-I', '-B', '-c',
+            python, '-I', '-B', '-c',
             'from importlib.metadata import version; import json; '
             'print(json.dumps({name: version(name) for name in ("numpy", "scipy")}))',
         ], text=True)

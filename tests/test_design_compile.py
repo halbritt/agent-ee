@@ -1761,16 +1761,43 @@ class DeclaredCurrentTests(unittest.TestCase):
         self.assertEqual(json.loads(before["project/owned.kicad_pro"])["net_settings"]["classes"][0],
                          json.loads(after["project/owned.kicad_pro"])["net_settings"]["classes"][0])
 
+    def check_native_router_widths(self, checkout, inputs):
+        """Read the actual request the KiCad bridge sends to the Rust engine."""
+        from agent_ee.executor import execute
+        from tests.test_kicad_route_native import PAIR_BOARD
+
+        make = self.root / "two-nets"
+        result = execute(inputs, make, [
+            "/usr/bin/python3", "-I", "-B", "-c", PAIR_BOARD, "/work/owned.kicad_pcb", "/SIGNAL", "GND"])
+        self.assertEqual(result["exit_code"], 0, (make / "console.log").read_text())
+        (make / "owned.kicad_pcb").replace(inputs / "project/owned.kicad_pcb")
+        export = self.root / "export"
+        result = execute(inputs, export, [
+            "/usr/bin/python3", "-I", "-B", "/opt/kicad-route/tools/rust_engine_kicad.py",
+            "export", "/candidate/project/owned.kicad_pcb", "/work/request.json"],
+            extra_ro=[(str(checkout), "/opt/kicad-route")])
+        self.assertEqual(result["exit_code"], 0, (export / "console.log").read_text())
+        settings = json.loads((export / "request.json").read_text())["board_design_settings"]
+        widths = {item["name"]: item["track_width_nm"] for item in settings["netclasses"]}
+        self.assertEqual(settings["netclass_assignments"]["/SIGNAL"], ["CURRENT_SIGNAL"])
+        self.assertEqual(settings["netclass_assignments"]["GND"], ["Default"])
+        self.assertEqual(widths["CURRENT_SIGNAL"], 288_000)
+        self.assertEqual(widths["Default"], 200_000)
+        self.assertEqual(settings["default_track_width_nm"], widths["Default"])
+
     def test_router_resolves_the_declared_width_and_leaves_other_nets_on_default(self):
         import subprocess
         from toolchain import require_kicad_route
         from agent_ee import kicad_route_attempt, routing_adapter
 
         checkout = require_kicad_route()
+        inputs = self.compile("router", {"SIGNAL": {"current_ma": 1000}})
+        if kicad_route_attempt.bundled_router(checkout):
+            self.check_native_router_widths(checkout, inputs)
+            return
         state = Path(routing_adapter.preflight(checkout)["state"])
         generation, _ = kicad_route_attempt.state_generation(state)
         venv = state / generation / "venv" if generation else state / ".venv-krt"
-        inputs = self.compile("router", {"SIGNAL": {"current_ma": 1000}})
         board = inputs / "project/owned.kicad_pcb"  # absent: the router reads the sibling project
         script = ("import json, sys; sys.path.insert(0, sys.argv[1]); "
                   "from list_nets import read_design_rules, net_track_width_map_by_id; "

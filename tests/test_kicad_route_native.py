@@ -63,7 +63,7 @@ for start, end in [((40, 40), (60, 40)), ((60, 40), (60, 60)),
     edge.SetWidth(k.FromMM(.05))
     b.Add(edge)
 nets = []
-for name in ('CAN+', 'CAN-'):
+for name in sys.argv[2:] or ('CAN+', 'CAN-'):
     net = k.NETINFO_ITEM(b, name)
     b.Add(net)
     nets.append(net)
