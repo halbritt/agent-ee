@@ -69,6 +69,13 @@ PREDICATES = ['fab-package:inventory', 'fab-package:designator-parity', 'fab-pac
               'fab-package:build-log']
 
 
+def predicates(export_params):
+    if 'hand_assembly' in export_params:
+        return [p for p in PREDICATES if p != 'fab-package:lcsc-footprint'] + [
+            'fab-package:hand-assembly-bom', 'fab-package:native-cpl-rotation']
+    return list(PREDICATES)
+
+
 def model_libraries(params):
     """Validated `{stock variable: captured receipt path}`; empty when the scope declares none."""
     if 'model_libraries' not in params:
@@ -97,7 +104,7 @@ def capability(params, scope, prerequisite, captured):
                  ('netlist',))
     earlier_geometry(scope, prerequisite, 'fab_consistency')
     captured(scope.get('board'))
-    return list(PREDICATES)
+    return predicates(export_params)
 
 
 def earlier_geometry(scope, prerequisite, kind):
@@ -565,7 +572,7 @@ def coordinate(value, label, rel, ref):
         fail('csv', f'{rel} {ref}: {label} {value!r} is not a supported decimal ({exc})')
 
 
-def check_bom(rows, defects):
+def check_bom(rows, defects, *, hand=False):
     designators, seen, lcsc_rows = [], set(), {}
     for index, row in enumerate(rows, start=2):
         cells = dict(zip(BOM_HEADER, row))
@@ -588,7 +595,11 @@ def check_bom(rows, defects):
             defects.append({'code': 'quantity_mismatch', 'file': 'bom.csv',
                             'locator': f'{locator} quantity {quantity!r} for {len(tokens)} designator(s)'})
         lcsc = cells['LCSC Part #'].strip()
-        if not lcsc:
+        if hand:
+            if lcsc or cells['Manufacturer'].strip() or cells['Partnumber'].strip():
+                defects.append({'code': 'hand_assembly_supplier', 'file': 'bom.csv',
+                                'locator': f'{locator} contains supplier fields'})
+        elif not lcsc:
             defects.append({'code': 'empty_lcsc', 'file': 'bom.csv',
                             'locator': f'{locator} designators {cells["Designator"]!r}'})
         elif not LCSC.fullmatch(lcsc):
@@ -614,13 +625,13 @@ def check_cpl(rows, defects):
             continue
         seen.add(ref)
         position = [coordinate(cells[label], label, 'cpl.csv', ref) for label in ('Mid X', 'Mid Y')]
-        coordinate(cells['Rotation'], 'Rotation', 'cpl.csv', ref)
+        angle = coordinate(cells['Rotation'], 'Rotation', 'cpl.csv', ref)
         layer = cells['Layer'].strip().lower()
         if layer not in ('top', 'bottom'):
             defects.append({'code': 'invalid_cpl_layer', 'locator': f'{locator} Layer {cells["Layer"]!r}',
                             'file': 'cpl.csv'})
             layer = None
-        placements[ref] = {'row': index, 'layer': layer, 'position_mm': position}
+        placements[ref] = {'row': index, 'layer': layer, 'position_mm': position, 'rotation': angle}
     return placements
 
 
@@ -786,8 +797,20 @@ def _gate(ctx, eid, export_spec, export_result, stage):
         bom_rows = read_csv(stage, 'bom.csv', templates['bom']['columns'])
         cpl_rows = read_csv(stage, 'cpl.csv', templates['cpl']['columns'])
         details['headers'] = manifest['headers']
-        bom, lcsc_rows = check_bom(bom_rows, defects)
+        hand = (export_spec.get('params') or {}).get('hand_assembly')
+        if (manifest.get('assembly') == 'hand') != (hand is not None):
+            fail('manifest', 'export and package assembly modes differ')
+        bom, lcsc_rows = check_bom(bom_rows, defects, hand=hand is not None)
         cpl = check_cpl(cpl_rows, defects)
+        if hand is not None:
+            from . import hand_assembly
+            try:
+                declared = hand_assembly.declared_parts(ctx.inputs, hand)
+                geometry_data = read_json(ctx.run_dir / 'work' / geometry_ids[0] / 'geometry.json')
+                hand_assembly.verify(declared, geometry_data['footprints'], bom_rows, cpl, defects)
+            except ValueError as exc:
+                fail('hand_assembly', str(exc))
+            details['hand_assembly'] = dict(parts=len(declared), rotation='native', sourcing='not assessed')
     except Malformed as exc:
         raise CheckError('malformed', str(exc)) from exc
     except (OSError, UnicodeDecodeError) as exc:

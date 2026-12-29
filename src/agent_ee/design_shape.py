@@ -48,7 +48,8 @@ def problems(design):
         bench=list,
     )
     if not obj(design, required, dict(placement=dict, mechanics=dict, markings=list, diff_pairs=list,
-                                      currents=dict, kelvin_senses=list, electrical_roles=dict), "design"):
+                                      currents=dict, kelvin_senses=list, electrical_roles=dict,
+                                      assembly=str, rc_transient=dict), "design"):
         return errors
     if errors:
         return errors
@@ -64,20 +65,27 @@ def problems(design):
         {},
         "board",
     )
+    part_fields = dict(value=str, lib_id=str, footprint=str, group=str)
+    part_options = dict(connector=None, thickness_fit=dict)
+    if design.get("assembly") != "hand":
+        part_fields["lcsc"] = str
+        part_options.update(datasheet=dict, cpl_registration=dict)
     for ref, part in design["parts"].items():
         path = "parts." + ref
         if (
-            obj(
-                part,
-                dict(lcsc=str, value=str, lib_id=str, footprint=str, group=str),
-                dict(connector=None, datasheet=dict, cpl_registration=dict, thickness_fit=dict),
-                path,
-            )
+            obj(part, part_fields, part_options, path)
             and part.get("connector") is not None
         ):
             obj(part["connector"], dict(rows=int, columns=int), {}, path + ".connector")
         if isinstance(part, dict) and isinstance(part.get("datasheet"), dict):
             obj(part["datasheet"], dict(url=str), dict(sha256=str), path + ".datasheet")
+    if "rc_transient" in design:
+        rc = design["rc_transient"]
+        if obj(rc, dict(input_net=str, output_net=str, step_v=None, stop_ms=None,
+                        measurements=list), {}, "rc_transient"):
+            for i, measurement in rows(rc["measurements"], "rc_transient.measurements"):
+                obj(measurement, dict(name=str, at_ms=None, min=None, max=None), {},
+                    f"rc_transient.measurements[{i}]")
     for net, terms in design["nets"].items():
         for i, term in rows(terms, "nets." + net):
             expect(term, str, f"nets.{net}[{i}]")

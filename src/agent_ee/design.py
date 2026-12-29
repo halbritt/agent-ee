@@ -443,12 +443,16 @@ def validate(design, captures=None, *, cad_only=False):
             "functional",
             "bench",
         ),
-        ("placement", "mechanics", "markings", "diff_pairs", "currents", "kelvin_senses", "electrical_roles"),
+        ("placement", "mechanics", "markings", "diff_pairs", "currents", "kelvin_senses", "electrical_roles",
+         "assembly", "rc_transient"),
         "design",
     ):
         raise DesignError(errors)
     if design["schema"] != SCHEMA:
         fail("schema", "use agent-ee.design/1")
+    hand = design.get("assembly") == "hand"
+    if "assembly" in design and not hand:
+        fail("assembly", 'use "hand" for manual assembly or omit the field for supplier capture')
     for key in ("name", "requirement_prefix"):
         if not isinstance(design[key], str) or not re.fullmatch(
             r"[A-Za-z][A-Za-z0-9_-]{0,47}", design[key]
@@ -567,13 +571,8 @@ def validate(design, captures=None, *, cad_only=False):
             )
         if not re.fullmatch(r"[A-Z]+[1-9][0-9]*", ref):
             fail(path, "use a physical KiCad reference such as U1")
-        if not fields(
-            p, ("lcsc", "value", "lib_id", "footprint", "group"), ("connector", "datasheet", "cpl_registration", "thickness_fit"), path
-        ):
-            continue
-        if not isinstance(p["lcsc"], str) or not re.fullmatch(
-            r"C[1-9][0-9]*", p["lcsc"]
-        ):
+        # design_shape already checks the part fields for each assembly mode.
+        if not hand and not re.fullmatch(r"C[1-9][0-9]*", p["lcsc"]):
             fail(path + ".lcsc", "supply an exact LCSC number such as C25804")
         prose(p["value"], path + ".value")
         if p["group"] not in group_names:
@@ -722,6 +721,21 @@ def validate(design, captures=None, *, cad_only=False):
             "ground",
             "use a declared GND net; other ground power symbols are not yet supported",
         )
+    if "rc_transient" in design:
+        from .checks import CheckError, validate_sim_params
+
+        rc = design["rc_transient"]
+        names = {rc["input_net"], rc["output_net"], design["ground"]}
+        if len(names) != 3 or not names <= nets.keys():
+            fail("rc_transient", "choose distinct declared input, output and ground nets")
+        if (not rc["measurements"] or not number(rc["step_v"]) or not number(rc["stop_ms"])
+                or any(not number(m[k]) for m in rc["measurements"] for k in ("at_ms", "min", "max"))):
+            fail("rc_transient", "supply numeric step_v, stop_ms and voltage measurements with time and bounds")
+        else:
+            try:
+                validate_sim_params(dict(rc, ground_net=design["ground"]))
+            except CheckError as exc:
+                fail("rc_transient", str(exc))
     if (
         not isinstance(design["power_flags"], list)
         or any(n not in nets for n in design["power_flags"])
@@ -1106,7 +1120,7 @@ def validate(design, captures=None, *, cad_only=False):
             design_electrical.validate(design)
         except (ValueError, TypeError) as exc:
             fail('electrical_roles', str(exc))
-    if captures is not None and not cad_only:
+    if captures is not None and not cad_only and not hand:
         from .part_record import prepare_record
 
         for ref, p in parts.items():
@@ -1156,10 +1170,15 @@ def validate(design, captures=None, *, cad_only=False):
             from .design_capture import model_references
 
             root = Path(captures)
-            receipt = parse_stock_receipt(
+            receipt = None if hand else parse_stock_receipt(
                 (root / "lib3d/.agent-ee-models.json").read_bytes(), "design captures"
             )
             for rel in model_references(root / "cad"):
+                if hand:
+                    # The capture manifest binds each local file, with no upstream claim.
+                    if not (root / "lib3d" / rel).is_file():
+                        fail("parts.footprint", f"{rel}: local 3D model missing from the capture")
+                    continue
                 entry = receipt["files"].get(rel)
                 if (
                     not entry
@@ -1175,7 +1194,7 @@ def validate(design, captures=None, *, cad_only=False):
                 "parts.footprint",
                 f"run design capture to retain the stock-model receipt: {exc}",
             )
-    if captures is not None and not cad_only:
+    if captures is not None and not cad_only and not hand:
         from .design_capture import stock_freshness
 
         try:

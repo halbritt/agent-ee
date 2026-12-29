@@ -19,7 +19,7 @@ def _keys(value, required, optional=()):
 
 def validate_plan(plan):
     _keys(plan, ('schema', 'source', 'requirements', 'parts', 'envelope', 'placement'),
-          ('verification_timeout_s', 'judgments', 'review_profile', 'board_text'))
+          ('verification_timeout_s', 'judgments', 'review_profile', 'board_text', 'assembly'))
     if plan['schema'] not in (SCHEMA, TYPED_SCHEMA) or not isinstance(plan['source'], str) or not plan['source']:
         raise ValueError('expected agent-ee.build-plan/1 or /2 with a source directory')
     typed = plan['schema'] == TYPED_SCHEMA
@@ -33,6 +33,11 @@ def validate_plan(plan):
                 or reserved.startswith(plan['judgments'] + '/') for reserved in ('build-generated', requirement_map.PROVENANCE)):
             raise ValueError('judgments directory overlaps the source root or generated namespace')
     _keys(plan['parts'], ('manifest', 'circuit', 'layout'), ('deviations', 'ratings'))
+    if 'assembly' in plan:
+        if not typed or plan['assembly'] != 'hand':
+            raise ValueError('only build-plan/2 supports explicit hand assembly')
+        if {'ratings', 'deviations'} & plan['parts'].keys():
+            raise ValueError('hand assembly cannot qualify supplier ratings or deviations')
     _keys(plan['placement'], ('intent', 'groups', 'budget_s', 'search', 'router'), ('planes', 'block_contract', 'block_source', 'mechanics', 'local_decoupling'))
     if {'block_contract', 'block_source'} <= plan['placement'].keys():
         raise ValueError('block_contract and block_source are mutually exclusive')

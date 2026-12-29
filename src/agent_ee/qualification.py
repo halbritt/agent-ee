@@ -23,10 +23,14 @@ CLAIM = ('software file obligations only; delivery, judgment, supplier and physi
 DIMENSIONS = ('checks', 'file_release', 'operational', 'engineering_review', 'judgments', 'supplier', 'physical')
 WITNESS_CHECKS = ('source_citations_resolved', 'applicability_recomputed', 'conclusion_consistent_with_bound_checks')
 STAGES = retained_run.STAGES
-MANDATORY = {'erc', 'drc', 'netlist', 'geometry', 'parts_subset', 'placement',
-             'board_envelope', 'fab_profile', 'assembly_readiness', 'fab_package'}
+COMMON = {'erc', 'drc', 'netlist', 'geometry', 'parts_subset', 'placement',
+          'board_envelope', 'fab_profile', 'fab_package'}
+MANDATORY = COMMON | {'assembly_readiness'}
 # A placement file with no rotation evidence or roundtrip is not a software file claim.
 TYPED_MANDATORY = MANDATORY | {'cpl_rotation', 'fab_roundtrip'}
+# A hand-assembly package checks native rotation and the BOM directly against
+# the saved board. No supplier part or supplier angle frame is selected.
+HAND_MANDATORY = COMMON | {'netlist_parity', 'topology_rules', 'fab_roundtrip'}
 _inventory = requirement_map.input_inventory
 
 
@@ -42,6 +46,18 @@ def _keys(value, required, optional=()):
 def manufacturing_coverage(plan, scope, accounting):
     from .baseline import generation_marker
     required = TYPED_MANDATORY if plan.get('schema') == TYPED_SCHEMA else MANDATORY
+    hand = plan.get('assembly') == 'hand'
+    if hand:
+        if plan.get('schema') != TYPED_SCHEMA:
+            raise ValueError('hand assembly requires a typed build')
+        required = HAND_MANDATORY
+    for check in scope['checks']:
+        if check['kind'] in ('fab_export', 'fab_package'):
+            manifest = check.get('params', {}).get('hand_assembly')
+            if (manifest is not None) != hand or hand and manifest != plan['parts']['manifest']:
+                raise ValueError('hand assembly must bind the build plan and its parts manifest')
+        if hand and check['kind'] in ('cpl_rotation', 'assembly_readiness'):
+            raise ValueError('hand assembly and supplier assembly checks cannot be combined')
     missing = required - {check['kind'] for check in scope['checks']}
     if missing:
         raise ValueError('manufacturing coverage missing: ' + ', '.join(sorted(missing)))

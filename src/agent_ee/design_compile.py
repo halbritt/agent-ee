@@ -84,9 +84,10 @@ def current_text(design):
 
 
 def spec(design):
+    hand = design.get("assembly") == "hand"
     sections = {
         "Design intent": [design["intent"]],
-        "Native verification": NATIVE,
+        "Native verification": NATIVE[:-1] if hand else NATIVE,
         "Electrical function": [
             "The declared topology witnesses "
             + ", ".join(w["id"] for w in f["witnesses"])
@@ -108,8 +109,22 @@ def spec(design):
         ],
         "Physical follow-up": design["bench"],
     }
+    if hand:
+        sections["Manufacturing"][0] += (
+            " The hand assembly BOM and native position file shall match the declared values, "
+            "footprints, placements, sides and rotations of the saved board."
+        )
     # Empty optional connector/locality clauses are omitted rather than given empty evidence.
     sections['Electrical function'] += [rule[3] for rule in design_electrical.selected(design)]
+    if "rc_transient" in design:
+        rc = design["rc_transient"]
+        measurements = ", ".join(
+            f"{m['min']:g} to {m['max']:g} V at {m['at_ms']:g} ms" for m in rc["measurements"]
+        )
+        sections["Electrical function"].append(
+            f"For an ideal unloaded {rc['step_v']:g} V step on {rc['input_net']}, "
+            f"the simulated voltage on {rc['output_net']} shall be {measurements}."
+        )
     if not design["decoupling"]:
         sections["Placement and mechanics"][2] = (
             "The declared plane shall be present in the final board and refill without unconnected items."
@@ -146,6 +161,19 @@ def spec(design):
     )
 
 
+def _project_models(raw):
+    """Bind local 3D models to the portable project instead of a system library."""
+    from .models3d import stock_reference
+
+    for model in children(parse_sexpr(raw), "model"):
+        _, rel = stock_reference(model[1])
+        original = f'"{model[1]}"'.encode()
+        if original not in raw:
+            raise DesignError([f"parts.footprint: expected quoted model path {model[1]}"])
+        raw = raw.replace(original, f'"${{KIPRJMOD}}/3dmodels/{rel}"'.encode())
+    return raw
+
+
 def cad_records(design, captures, root, assemblies):
     from .symbol_capture import capture_libraries
 
@@ -165,7 +193,8 @@ def cad_records(design, captures, root, assemblies):
         rel = footprint_path(p)
         target = root / rel
         target.parent.mkdir(exist_ok=True)
-        target.write_bytes((captures / "cad" / rel).read_bytes())
+        raw = (captures / "cad" / rel).read_bytes()
+        target.write_bytes(_project_models(raw) if design.get("assembly") == "hand" else raw)
         members.setdefault(p["footprint"].split(":")[0], {})[rel] = digest(target)
     cad = dict(
         schema="agent-ee.footprint-libraries/1",
@@ -202,7 +231,7 @@ def cad_records(design, captures, root, assemblies):
     return libraries, identity(sorted(closure, key=lambda m: m["path"]))
 
 
-def selected_parts(design, root, record, members_sha):
+def _purchased_parts(design, root):
     from .part_record import prepare_record
 
     parts, decisions = [], {}
@@ -277,6 +306,20 @@ def selected_parts(design, root, record, members_sha):
     )
     for p in parts:
         p["selection"]["decision_ref"]["sha256"] = digest(root / "decisions.json")
+    return parts
+
+
+def selected_parts(design, root, record, members_sha):
+    hand = design.get("assembly") == "hand"
+    if hand:
+        parts = [
+            dict(id=ref, role=p["group"] + "/" + ref, required=True,
+                 instances=[dict(reference=ref, sheet="/")], selection_id="selected-" + ref,
+                 lib_id=p["lib_id"], footprint=p["footprint"], value=p["value"])
+            for ref, p in sorted(design["parts"].items())
+        ]
+    else:
+        parts = _purchased_parts(design, root)
     declaration = next(
         r
         for r in record["requirements"]
@@ -286,6 +329,7 @@ def selected_parts(design, root, record, members_sha):
         root / "parts.json",
         dict(
             schema="agent-ee.parts/1",
+            **(dict(assembly="hand") if hand else {}),
             catalog=None,
             selection=None,
             population="native-dnp-optional-only/1",
@@ -374,15 +418,11 @@ def circuit(design, root, libraries):
             ],
         ),
     )
-    write_json(
-        root / "ratings.json",
-        dict(
-            schema="agent-ee.passive-rating-sources/1",
-            catalog=True,
-            extractor=None,
-            facts=None,
-        ),
-    )
+    if design.get("assembly") != "hand":
+        write_json(
+            root / "ratings.json",
+            dict(schema="agent-ee.passive-rating-sources/1", catalog=True, extractor=None, facts=None),
+        )
 
 
 def envelope(design, root):
@@ -1126,6 +1166,7 @@ def board_tht_fit(design, root):
 def requirements(design, root, record, suppliers):
     prefix = design["requirement_prefix"]
     name = design["name"]
+    hand = design.get("assembly") == "hand"
 
     def check(cid, kind, **params):
         return dict(id=cid, kind=kind, params=params, stage="verification")
@@ -1144,7 +1185,7 @@ def requirements(design, root, record, suppliers):
         envelope="envelope.json",
         reference=ref,
     )
-    model_params = dict(
+    model_params = {} if hand else dict(
         model_libraries=dict(KICAD10_3DMODEL_DIR="lib3d/.agent-ee-models.json")
     )
     height = lambda cid: check(
@@ -1185,20 +1226,12 @@ def requirements(design, root, record, suppliers):
                 )
             ],
         ),
-        req(
-            "NATIVE-5",
-            [
-                check(
-                    "assembly",
-                    "assembly_readiness",
-                    boards=1,
-                    catalog="stock/catalog.json",
-                    catalog_sha256=digest(root / "stock/catalog.json"),
-                    max_age_hours=24,
-                )
-            ],
-        ),
     ]
+    if not hand:
+        rows.append(req("NATIVE-5", [
+            check("assembly", "assembly_readiness", boards=1, catalog="stock/catalog.json",
+                  catalog_sha256=digest(root / "stock/catalog.json"), max_age_hours=24)
+        ]))
     rule_check = check(
         "functional-rules",
         "topology_rules",
@@ -1213,6 +1246,15 @@ def requirements(design, root, record, suppliers):
             'electrical-' + card.lower().replace('_', '-'), 'design_rules',
             pack='electrical-role-rules.json', bindings='electrical-role-bindings.json',
             netlist_check='netlist', cards=[card])]))
+    if "rc_transient" in design:
+        rc = design["rc_transient"]
+        number = len(design["functional"]) + len(design_electrical.selected(design)) + 1
+        rows.append(req(f"FUNC-{number}", [
+            check("rc-step", "rc_transient", netlist_check="netlist",
+                  input_net=native_net(design, rc["input_net"]), output_net=native_net(design, rc["output_net"]),
+                  ground_net=design["ground"], step_v=rc["step_v"], stop_ms=rc["stop_ms"],
+                  measurements=rc["measurements"])
+        ]))
     geometry = check(
         "geometry",
         "geometry",
@@ -1330,32 +1372,23 @@ def requirements(design, root, record, suppliers):
         )
         for c in design["connectors"]
     ]
-    rows.append(
-        req(
-            "DELIV-1",
-            [
-                geometry,
-                check("fab-export", "fab_export", netlist_check="netlist"),
-                check(
-                    "cpl",
-                    "cpl_rotation",
-                    export_check="fab-export",
-                    geometry_check="geometry",
-                    policy="cpl/jlc-cpl-policy.json",
-                    source_tolerance_nm="200",
-                    supplier_footprints=suppliers,
-                ),
-                check(
-                    "fab",
-                    "fab_package",
-                    netlist_check="netlist",
-                    assembly_profile="cpl/assembly-profile.json",
-                    **model_params,
-                ),
-                check('fab-roundtrip', 'fab_roundtrip', package_check='fab'),
-            ],
-        )
-    )
+    delivery = [geometry]
+    if hand:
+        # The package exports its own native CPL. No supplier rotation correction applies.
+        assembly_params = dict(hand_assembly="parts.json")
+    else:
+        delivery.extend([
+            check("fab-export", "fab_export", netlist_check="netlist"),
+            check("cpl", "cpl_rotation", export_check="fab-export", geometry_check="geometry",
+                  policy="cpl/jlc-cpl-policy.json", source_tolerance_nm="200",
+                  supplier_footprints=suppliers),
+        ])
+        assembly_params = dict(assembly_profile="cpl/assembly-profile.json")
+    delivery.extend([
+        check("fab", "fab_package", netlist_check="netlist", **assembly_params, **model_params),
+        check("fab-roundtrip", "fab_roundtrip", package_check="fab"),
+    ])
+    rows.append(req("DELIV-1", delivery))
     scope = dict(
         schema="agent-ee.scope/3",
         name=name,
@@ -1369,6 +1402,8 @@ def requirements(design, root, record, suppliers):
         limitations=[
             "Software file claim only. No physical validation, independent engineering review or supplier preview.",
             design_electrical.limitations(design),
+            *(["Hand assembly by value and footprint. No supplier selection, datasheet, rating, stock "
+               "or pick-and-place qualification."] if hand else []),
         ],
         inputs=[dict(path=p.name, at=p.name) for p in sorted(root.iterdir())],
         stages=dict(
@@ -1510,7 +1545,8 @@ def qualify_bundle(root, work):
     shutil.copyfile(work / "spec.md", work / "requirements-map/spec.md")
     try:
         _, intent = compile_parts(
-            work, "parts.json", "circuit.json", "layout.json", ratings="ratings.json"
+            work, "parts.json", "circuit.json", "layout.json",
+            ratings="ratings.json" if (work / "ratings.json").exists() else None,
         )
     except ValueError as exc:
         raise DesignError(
@@ -1557,6 +1593,7 @@ def _compile_design(design, captures, out):
     from .kicad_route_attempt import resolve_kicad_route_checkout
 
     assemblies = validate(design, captures)
+    hand = design.get("assembly") == "hand"
     if out.exists() or out.is_symlink():
         raise FileExistsError(f"{out}: choose a new bundle directory")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1568,8 +1605,9 @@ def _compile_design(design, captures, out):
         root.mkdir(parents=True)
         # Retain the design itself as a readable source of generated decisions.
         write_json(root / "design.json", design)
-        for rel in ("stock", "datasheets", "supplier", "lib3d"):
-            shutil.copytree(captures / rel, root / rel)
+        if not hand:
+            for rel in ("stock", "datasheets", "supplier", "lib3d"):
+                shutil.copytree(captures / rel, root / rel)
         (root / "spec.md").write_text(spec(design), encoding="utf-8")
         from .spec_record import capture
 
@@ -1581,13 +1619,19 @@ def _compile_design(design, captures, out):
         selected_parts(design, root, record, members_sha)
         circuit(design, root, libraries)
         envelope(design, root)
+        if hand:
+            from .design_capture import model_references
+            for rel in model_references(captures / "cad"):
+                target = root / "project/3dmodels" / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(captures / "lib3d" / rel, target)
         current_constraints(design, root)
         board_markings(design, root)
         board_kelvin(design, root)
         board_tht_fit(design, root)
         placement(design, root)
         mechanics(design, root)
-        suppliers = cpl_policy(design, root)
+        suppliers = [] if hand else cpl_policy(design, root)
         topology_rules(design, root)
         design_electrical.emit(design, root)
         requirements(design, root, record, suppliers)
@@ -1595,6 +1639,7 @@ def _compile_design(design, captures, out):
         seeds = p.get("seeds", 4)
         plan = dict(
             schema="agent-ee.build-plan/2",
+            **(dict(assembly="hand") if hand else {}),
             source="inputs",
             envelope="envelope.json",
             requirements=dict(
@@ -1607,7 +1652,7 @@ def _compile_design(design, captures, out):
                 manifest="parts.json",
                 circuit="circuit.json",
                 layout="layout.json",
-                ratings="ratings.json",
+                **({} if hand else dict(ratings="ratings.json")),
             ),
             placement=dict(
                 intent="placement.json",
