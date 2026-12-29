@@ -297,6 +297,29 @@ class GenerateTests(ScriptedLoop):
         text = f"Board size {board['width_mm']} × {board['height_mm']} mm with two layers."
         self.assertEqual(list(loop._board_conflicts(text, board)), [])
 
+    def test_tracing_assembly_to_intent_cannot_hide_a_missing_manufacturing_requirement(self):
+        for item, mode in [('Require JLCPCB assembly and LCSC part numbers', 'hand'),
+                           ('Include LCSC codes', 'hand'), ('Assembly by JLCPCB', 'hand'),
+                           ('Hand assembly only', 'jlcpcb'), ('Use a hand-assembled board', 'jlcpcb')]:
+            response = dict(trace=[dict(quote=item, field='intent')], untraced=[], agent_selected=[])
+            statement = dict(self.statement, assembly=mode)
+            coverage = loop.brief_coverage(item, statement, response)
+            self.assertTrue(coverage['requirements'][0]['unresolved'], item)
+        for item in ('No JLCPCB assembly, assemble by hand.', 'Use JLCPCB for bare boards.',
+                     'LCSC codes are optional.', 'Hand assembly without LCSC part numbers.'):
+            self.assertIsNone(loop._assembly_conflict(item, dict(assembly='hand')), item)
+
+    def test_explicit_hand_assembly_does_not_start_supplier_capture(self):
+        item = 'Assemble by hand'
+        self.requirements.write_text(REQUIREMENTS + ' ' + item + '.')
+        response = self.response()
+        response['trace'].append(dict(quote=item, field='intent'))
+        self.responses = [response]
+        report = self.generate(max_attempts=1)
+        self.assertFalse(report['accepted'])
+        self.assertIn('hand assembly', report['attempts'][0]['reason'])
+        self.assertFalse(self.steps)
+
     def test_untraced_items_survive_unsupported_empty_statement_and_invalid_statement(self):
         for mode in ('unsupported', 'invalid'):
             response = self.partial_response('unsupported' if mode == 'unsupported' else 'ready')

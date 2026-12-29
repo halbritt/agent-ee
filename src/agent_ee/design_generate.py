@@ -329,6 +329,36 @@ _THICKNESS = re.compile(
 _OUTLINE = re.compile(
     r'\b(?:board|pcb)(?:\s+(?:outline|size|dimensions))?(?:\s+(?:of|must be|is))?\s*[:=]?\s*'
     r'(\d+(?:\.\d+)?)\s*(?:mm\s*)?[x×]\s*(\d+(?:\.\d+)?)\s*mm\b', re.I)
+_HAND = re.compile(
+    r'\b(?:hand[-\s]+(?:assembly|assemble[ds]?|solder(?:ed|ing)?)|'
+    r'(?:assembl(?:e[d]?|y)|solder(?:ed|ing)?)\s+by\s+hand)\b', re.I)
+_SUPPLIER = re.compile(
+    r'\b(?:(?:JLC(?:PCB)?|supplier|factory|machine)[-\s]+(?:PCBA|assembl(?:y|ed?))|'
+    r'(?:PCBA|assembl(?:y|ed?))\s+(?:by|at|through|with)\s+JLC(?:PCB)?|'
+    r'LCSC\s+(?:part\s+(?:numbers?|codes?|IDs?)|parts?|numbers?|codes?|SKUs?|IDs?))\b', re.I)
+
+
+def _required_assembly(text, pattern):
+    for hit in pattern.finditer(text):
+        # Exclude local negations and options. "No JLCPCB assembly, assemble
+        # by hand" and "Use JLCPCB for bare boards" do not require PCBA.
+        before = re.split(r'[,;:]|\b(?:but|instead|and)\b', text[:hit.start()], flags=re.I)[-1]
+        if re.search(r"\b(?:no|not|never|without|avoid|optional|prefer|allow|skip|don['’]t)\b", before, re.I):
+            continue
+        if re.match(r'\s*(?:(?:is|are)\s+)?(?:optional|unnecessary|not\s+(?:required|needed))\b',
+                    text[hit.end():], re.I):
+            continue
+        return hit[0]
+    return None
+
+
+def _assembly_conflict(text, statement):
+    if statement.get('assembly') == 'hand':
+        if term := _required_assembly(text, _SUPPLIER):
+            return f'“{term}” needs supplier data. The hand-assembly BOM has no purchasing fields filled in.'
+    elif term := _required_assembly(text, _HAND):
+        return f'“{term}” calls for hand assembly. The design uses supplier assembly.'
+    return None
 
 
 def _board_conflicts(text, board):
@@ -357,6 +387,9 @@ def brief_coverage(requirements, statement, response):
     whole = normalize(requirements)
     required = {i: dict(text=text, fields=[], unresolved=list(_board_conflicts(text, statement['board'])))
                 for i, (text, needed) in enumerate(items) if needed}
+    for item in required.values():
+        if conflict := _assembly_conflict(item['text'], statement):
+            item['unresolved'].append(conflict)
     for key in ('trace', 'untraced'):
         for row in response[key]:
             problem, indices = quote_items(row['quote'], items, whole, key, row.get('item'))
@@ -1024,6 +1057,11 @@ def _generate(requirements_path, out, options, identity=None):
                     raise design.DesignError(['electrical_roles: declare differential_buses and '
                         'offboard_controls; use [] only when no such roles apply'])
                 problems = trace_problems(response, current, requirements)
+                if current.get('assembly') != 'hand':
+                    # Do not start supplier capture for an explicitly hand-assembled board.
+                    for item, required in requirement_items(requirements):
+                        if required and (conflict := _assembly_conflict(item, current)):
+                            problems.append(conflict + ' Set assembly to "hand" and omit supplier fields.')
                 if problems:
                     raise design.DesignError(problems)
                 row['capture'] = str(capture)

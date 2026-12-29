@@ -272,8 +272,12 @@ preview and physical test are never claimed.
 A passing build can be `accepted_partial` when the author returned an
 `unsupported` envelope, a required item has an untraced response (even
 `not_applicable`), or the design conflicts with a recognized board
-specification. Explicit layer counts and simple declarations such as
-“PCB thickness 1.2 mm” and “board size 30 × 20 mm” get comparisons.
+specification. Explicit layer counts, assembly modes and simple declarations
+such as “PCB thickness 1.2 mm” and “board size 30 × 20 mm” get comparisons.
+An explicit hand-assembly requirement stops a proposed supplier design before
+supplier capture. The author can correct the selection within its attempt limit.
+If a hand-assembly design omits required JLCPCB assembly or LCSC part numbers,
+its working subset can still be inspected as a draft.
 The text checks are conservative and cannot resolve arbitrary ranges,
 negation, alternatives or unstated constraints. Review the full statement.
 Every item marked `unsupported` also keeps the result partial.

@@ -11,6 +11,11 @@ from .storage import digest, read_json, write_json
 
 def _run(root, work, argv, *, timeout=90):
     """Each native tool sees read-only inputs at /candidate and an empty private /work."""
+    # Supplier designs reference stock model paths. Use the captured library
+    # checked by the height and fabrication checks for both inventory and images.
+    if (root / 'lib3d/.agent-ee-models.json').is_file() and (
+            argv[0] == 'kicad-cli' or 'agent_ee.studio_probe' in argv):
+        argv = ['/usr/bin/env', 'KICAD10_3DMODEL_DIR=/candidate/lib3d', *argv]
     execution = native_run.run(
         native_run.Intent('studio_preview', argv, timeout=timeout, log_bytes=4 * 1024 * 1024),
         inputs=root, work=work)

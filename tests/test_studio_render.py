@@ -70,6 +70,17 @@ class StudioRenderTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def test_supplier_model_inventory_and_previews_use_the_same_captured_library(self):
+        write_json(self.candidate / 'lib3d/.agent-ee-models.json', {})
+        recorded = native_run.Recorded(lambda call: native_run.Outcome(exit_code=1))
+        with native_run.using(recorded):
+            self.inspect()
+        self.assertEqual({call.work.name for call in recorded.calls}, {'measure', 'kicad'})
+        for call in recorded.calls:
+            self.assertEqual(list(call.intent.argv[:2]), ['/usr/bin/env', 'KICAD10_3DMODEL_DIR=/candidate/lib3d'])
+            self.assertEqual(call.intent.isolation, 'sandbox')
+            self.assertFalse(call.intent.network)
+
     def test_crop_keeps_single_channel_ink_on_both_edges_and_rejects_blank_plots(self):
         ppm = self.root / 'plot.ppm'
         header = b'P6\n100 100\n255\n'

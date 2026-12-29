@@ -74,7 +74,7 @@ The brief goes to the selected subscription model. The author can inspect stock 
 
 > Design a two-layer, hand-assembled 3.3 V signal divider with a 10 kΩ upper resistor and a 10 kΩ lower resistor. Use two vertical 2-pin headers with signal on pin 1 and common ground on pin 2. Label the input and output. Use stock KiCad parts.
 
-Check the choices and requirement links. A quotation shows where an idea came from. It cannot establish whether the design fulfills the requirement. Studio withholds the manufacturing download for incomplete requests, including untraced required items. Explicit layer counts and some metric board specifications are compared to the design. Review everything else yourself, especially the electrical behavior, component limits and placement.
+Check the choices and requirement links. A quotation shows where an idea came from. It cannot establish whether the design fulfills the requirement. Studio withholds the manufacturing download for incomplete requests, including untraced required items. Explicit assembly modes, layer counts and some metric board specifications are compared to the design. Review everything else yourself, especially the electrical behavior, component limits and placement.
 
 ## Read the outputs
 
@@ -82,6 +82,8 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | --- | --- |
 | `kicad-project.zip` | Extract and open in KiCad. A draft may contain unfinished work. |
 | `design.json` | Review or edit the exact design inputs. Prose projects also include the original brief and requirement mapping. |
+| `versions.txt` | Identify the software versions and the agent-ee and kicad-route revisions that built the project. |
+| `nets.json` | Inspect net names, pad locations, track paths and vias. The copper plots show the actual copper shapes. |
 | `checks.txt`, `erc.json`, `drc.json` | Check the scope, native findings, model coverage, routing sizes and outstanding bench work. |
 | `schematic.pdf`, PNG views, `board.glb` | Inspect the geometry. If WebGL is unavailable use the static images. |
 | `response.csv` | Inspect the simulated transient when a design specifies an RC step test. |
@@ -91,13 +93,16 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 
 ### Before ordering
 
+Hand-assembly designs refer to models relative to the extracted project. For a supplier project with a `lib3d` folder, launch KiCad with `KICAD10_3DMODEL_DIR` set to that folder’s absolute path to use the same models as the checks and renders.
+
 Read every warning and check the widths and drills against your net classes and manufacturer rules. For hand assembly the BOM gives values and footprints. Manufacturer and ordering fields are blank. Choose the exact parts, voltage and power ratings, tolerances and package variants. Check pin 1, mating orientation, enclosure clearance, the supplier's stackup and the plotted layers. The position file uses native KiCad placement angles. Confirm the assembler's convention before using it.
 
 Recheck the board if you edit the KiCad files. The exports and check results refer to the version that produced them. Neither software checks nor a rendering prove electrical correctness, physical fit, supplier acceptance or operation on a bench. Studio does not order boards.
 
 ## More help
 
-- Run `./studio --no-browser` for the private URL or `./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"` for the native tool report.
+- To print a private link without opening a browser, use `./studio --no-browser`.
+- Check the native tools with `./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"` from the extracted folder. For the Debian package, run `agent-ee doctor --checks-only --router-checkout /usr/lib/agent-ee/crates/kicad-route`.
 - Keep the extracted directory intact. Extract updates into a fresh directory and reopen the same workspace.
 - [Manual](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/README.md) · [Source and installation](https://github.com/halbritt/agent-ee/tree/v0.2.0-rc.1) · [Report an issue](https://github.com/halbritt/agent-ee/issues)
 
