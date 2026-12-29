@@ -63,6 +63,40 @@ surfaces:
           - {type: click, selector: '.history [data-state="complete"]'}
           - {type: click, selector: '[data-view="model"]'}
         ready: '#scene canvas'
+      trace:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-view="nets"]'}
+          - {type: click, selector: '#scene canvas'}
+        ready: '#net-note strong'
+      layer:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-view="nets"]'}
+          - {type: fill, selector: '#net-search', value: 'OUT'}
+          - {type: click, selector: '[data-layer="F.Cu"]'}
+        ready: '[data-layer="F.Cu"][aria-pressed="false"]'
+      locate-part:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="parts"]'}
+          - {type: click, selector: '#parts .net-link'}
+        ready: '#net-note strong'
+      locate-drc:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="checks"]'}
+          - {type: click, selector: '.native > summary'}
+          - {type: click, selector: '.findings .net-link'}
+        ready: '#net-note strong'
       files:
         route: /fixture/
         actions:

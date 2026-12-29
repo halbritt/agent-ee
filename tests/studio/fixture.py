@@ -16,6 +16,33 @@ from agent_ee import studio_http, studio_intent, studio_job, studio_render
 from agent_ee.storage import digest
 
 
+def net_map():
+    """Test hit detection at the viewport center and at nonzero board offsets."""
+    front, back = "F.Cu", "B.Cu"
+    both = [front, back]
+
+    def pad(ref, number, xy, through=False):
+        return dict(ref=ref, number=number, at=xy, layers=both if through else [front],
+                    drill_mm=1 if through else 0)
+
+    def trace(layer, points):
+        return dict(layer=layer, width_mm=.3, points=points)
+
+    return dict(width_mm=30, height_mm=16, origin=[-5, -6], layers=both,
+                outlines=[[[-5, -6], [25, -6], [25, 10], [-5, 10], [-5, -6]]],
+                nets=[
+                    dict(name="IN", length_mm=4, vias=[],
+                         pads=[pad("J1", "1", [-3, 2], True), pad("R1", "1", [1, 2])],
+                         tracks=[trace(front, [[-3, 2], [1, 2]])]),
+                    dict(name="OUT", length_mm=18,
+                         pads=[pad("R1", "2", [4, 2]), pad("J2", "1", [22, 2], True)],
+                         tracks=[trace(front, [[4, 2], [16, 2]]), trace(back, [[16, 2], [22, 2]])],
+                         vias=[dict(at=[16, 2], layers=both, diameter_mm=.6, drill_mm=.3)]),
+                    dict(name="GND", length_mm=0, vias=[], tracks=[],
+                         pads=[pad("J1", "2", [-3, 4.54], True), pad("J2", "2", [22, 4.54], True)]),
+                ])
+
+
 class Fixture:
     """Synthetic build states with real native previews from the RC test fixture."""
 
@@ -33,7 +60,8 @@ class Fixture:
         folder = root / complete["id"] / "downloads"
         folder.mkdir(parents=True)
         board = Path("/candidate/rc_filter.kicad_pcb")
-        views = {}
+        views = {"nets": "nets.json"}
+        (folder / "nets.json").write_text(json.dumps(net_map()))
         for view in ("model", "perspective"):
             path = studio_render._render(ROOT / "fixtures/rc/control", root / view, board, view, [])
             shutil.copyfile(path, folder / path.name)
@@ -43,7 +71,7 @@ class Fixture:
                                            items=[dict(description="R1 pad 1", pos=dict(x=1, y=2))])])
         (folder / "drc.json").write_text(json.dumps(drc))
         files = [dict(file=path.name, label=path.stem.title(), bytes=path.stat().st_size,
-                      group="reports" if path.suffix == ".json" else "inspection", sha256=digest(path))
+                      group="reports" if path.name == "drc.json" else "inspection", sha256=digest(path))
                  for path in sorted(folder.iterdir())]
         complete["output"] = dict(
             files=files, views=views, warnings=["Test fixture with synthetic check data."],

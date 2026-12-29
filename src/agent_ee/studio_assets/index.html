@@ -194,9 +194,28 @@
             <button id="expand-view" aria-pressed="false" title="Expand view" aria-label="Expand view"><svg aria-hidden="true"><use href="#expand"/></svg></button>
           </div>
         </div>
-        <div id="viewport" tabindex="0" role="group" aria-label="Saved view. Plus or minus to zoom, F to fit. Arrow keys move a zoomed image or rotate the model.">
-          <div id="scene"></div>
-          <p role="status" id="media-status"></p>
+        <div id="media-stack">
+          <div id="viewport" tabindex="0" role="group" aria-label="Saved view. Plus or minus to zoom, F to fit. Arrow keys pan or rotate the model.">
+            <div id="scene"></div>
+            <p role="status" id="media-status"></p>
+          </div>
+          <section id="net-panel" aria-label="Inspect board connections" hidden>
+            <div class="panel-title">
+              <h2 class="eyebrow">Net inspector</h2>
+              <button type="button" class="quiet" id="net-reset"><svg aria-hidden="true"><use href="#reset"/></svg>Reset</button>
+            </div>
+            <div id="net-layers" role="group" aria-label="Visible copper layers"></div>
+            <input id="net-search" type="search" placeholder="Find a net, part or pin" aria-label="Find a net, part or pin" autocomplete="off" spellcheck="false">
+            <select id="net-names" aria-label="Highlight a net"></select>
+            <dl id="net-metrics">
+              <div><dt>Track length</dt><dd id="net-length"></dd></div>
+              <div><dt>Pads</dt><dd id="net-pads"></dd></div>
+              <div><dt>Tracks</dt><dd id="net-tracks"></dd></div>
+              <div><dt>Vias</dt><dd id="net-vias"></dd></div>
+            </dl>
+            <select id="net-features" aria-label="Locate a pad, track or via" hidden></select>
+            <div id="net-note" role="status"></div>
+          </section>
         </div>
         <div class="media-footer">
           <span id="guide"></span>

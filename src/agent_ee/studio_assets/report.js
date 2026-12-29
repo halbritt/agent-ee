@@ -1,5 +1,6 @@
 import { $, element, localURL } from './dom.js';
 import { designSummary } from './design.js';
+import { hasNets, inspectNet } from './preview.js';
 
 const tabs = document.querySelectorAll('[data-tab]');
 const tab = (name) => document.querySelector('[data-tab="' + name + '"]');
@@ -113,9 +114,10 @@ function nativeFindings(kind, raw, coordinates) {
         const mm = (v) => Number((v * scale).toFixed(6));
         detail += ' · X ' + mm(pos.x) + ' mm, Y ' + mm(pos.y) + ' mm';
       }
-      return detail;
+      const at = !erc && located && Number.isFinite(pos?.x) && Number.isFinite(pos?.y) ? [pos.x, pos.y] : null;
+      return { detail, at };
     });
-    const text = [group, row.severity, row.type, row.description, ...items].join(' ').toLowerCase();
+    const text = [group, row.severity, row.type, row.description, ...items.map((item) => item.detail)].join(' ').toLowerCase();
     return { group, row, items, text };
   }));
   const section = element('div', '', 'findings');
@@ -144,7 +146,15 @@ function nativeFindings(kind, raw, coordinates) {
         severity.dataset.state = row.severity === 'error' ? 'fail' : 'warning';
         line.append(element('strong', row.description || row.type), severity,
           element('small', group + (row.type ? ' · ' + row.type : '')));
-        for (const item of items) line.append(element('p', item));
+        for (const { detail, at } of items) {
+          const description = element('p', detail);
+          if (at && hasNets()) {
+            const locate = element('button', 'Locate on board', 'net-link');
+            locate.onclick = () => inspectNet({ at });
+            description.append(' ', locate);
+          }
+          line.append(description);
+        }
         list.append(line);
       }
       count.textContent = 'Showing ' + list.childElementCount + ' of ' + matches.length;
@@ -304,7 +314,18 @@ function partsList(bom) {
   const rows = bom.map((part) => {
     const row = body.insertRow();
     const text = columns.map((key) => part[key] || '—');
-    for (const value of text) row.insertCell().textContent = value;
+    for (const [index, value] of text.entries()) {
+      const cell = row.insertCell();
+      if (columns[index] === 'references' && part.references && hasNets()) {
+        for (const ref of part.references.split(/[,\s]+/).filter(Boolean)) {
+          const link = element('button', ref, 'net-link');
+          link.title = 'Locate ' + ref + ' on the board';
+          link.setAttribute('aria-label', link.title);
+          link.onclick = () => inspectNet({ ref });
+          cell.append(link, ' ');
+        }
+      } else cell.textContent = value;
+    }
     return { row, search: text.join(' ').toLowerCase() };
   });
   search.oninput = () => {
