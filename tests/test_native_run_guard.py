@@ -77,9 +77,9 @@ EXEMPT = {
                   ('src/agent_ee/catalog_feed.py', 'run_owned_fetch')},
     },
     'operator diagnostics': {
-        'reason': 'agent-ee doctor host probes with short timeouts; produce no evidence',
+        'reason': 'doctor and Studio host version probes with short timeouts, never run on design inputs',
         'tool': None,
-        'sites': {('src/agent_ee/cli.py', 'doctor')},
+        'sites': {('src/agent_ee/cli.py', 'tool_report')},
     },
 }
 
@@ -499,7 +499,8 @@ native_run.run(intent, work=w)
         self.assertEqual(exemption('src/agent_ee/generate.py', git_read), 'git provenance read')
         self.assertIsNone(exemption('src/agent_ee/generate.py', probe))
         self.assertIsNone(exemption('src/agent_ee/cli.py', (3, 'subprocess.run', 'pcbnew_extension', None)))
-        self.assertEqual(exemption('src/agent_ee/cli.py', (4, 'subprocess.run', 'doctor', None)),
+        self.assertIsNone(exemption('src/agent_ee/cli.py', (4, 'subprocess.run', 'doctor', None)))
+        self.assertEqual(exemption('src/agent_ee/cli.py', (4, 'subprocess.run', 'tool_report', None)),
                          'operator diagnostics')
         self.assertIsNone(exemption('src/agent_ee/placement_job.py', (5, 'subprocess.run', 'git', 'git')))
 

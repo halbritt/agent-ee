@@ -303,6 +303,36 @@ class StudioCase(unittest.TestCase):
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_release_and_checkout_revisions_in_directories_with_spaces(self):
+        generate = studio_job.design_generate
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'Studio App'
+        package = root / 'src' / 'agent_ee'
+        package.mkdir(parents=True)
+        self.enterContext(patch.object(generate, '__file__', str(package / 'design_generate.py')))
+        # Each worker has a fresh in-process source snapshot.
+        self.enterContext(patch.object(generate, 'code_identity', generate.code_identity.__wrapped__))
+        commit = 'a' * 40
+        router = 'b' * 40
+        write_json(root / 'RELEASE.json', {'commit': commit})
+        tools = [dict(name='kicad-route', ok=True, version=router),
+                 dict(name='scipy', ok=False, version='error')]
+        with patch.object(generate.subprocess, 'run', side_effect=FileNotFoundError), \
+                patch.object(studio, 'toolchain', return_value=(tools, [])) as probe:
+            text = studio_job._build_versions(None)
+            probe.assert_called_once_with(full_revision=True)
+            self.assertIn(commit, text)
+            self.assertIn('kicad-route ' + router, text)
+            self.assertNotIn('scipy', text)
+            self.assertNotIn('author', text)
+            write_json(root / 'RELEASE.json', {'commit': 'invalid'})
+            self.assertIsNone(generate.code_identity()['git_commit'])
+        head = generate.subprocess.CompletedProcess([], 0, str(root) + '\n' + commit + '\n')
+        status = generate.subprocess.CompletedProcess([], 0, ' M file.py')
+        with patch.object(generate.subprocess, 'run', side_effect=[head, status]):
+            source = generate.code_identity()
+            self.assertTrue(source['git_dirty'])
+            self.assertEqual(source['git_commit'], commit)
+
     def test_toolchain_checks_the_actual_native_environment(self):
         host = {name: dict(path='/usr/bin/' + name, sha256='abc', version_output='10.0.9', exit_code=0)
                 for name in ('kicad-cli', 'pcbnew', 'python3', 'ngspice', 'bwrap', 'kicad-route', 'agent-ee-placement')}

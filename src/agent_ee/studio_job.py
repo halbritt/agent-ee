@@ -13,7 +13,7 @@ import re
 import sys
 import time
 
-from . import build_workflow, design_generate, native_run
+from . import __version__, build_workflow, design_generate, native_run
 from .storage import digest, read_json, write_json
 
 DEFAULT_AUTHOR = 'codex:gpt-6.2-sol:high'
@@ -78,12 +78,30 @@ def _generation_error(report):
     return str(reason or last.get('reason') or f"Generation stopped ({report['status']}).")
 
 
+def _build_versions(author):
+    """Capture the worker's actual tools when building from a checkout or download."""
+    from .studio import toolchain
+
+    source = design_generate.code_identity()
+    commit = source['git_commit'] or 'no revision available'
+    if source['git_dirty']:
+        commit += ' with local changes'
+    lines = [f'agent-ee {__version__} ({commit})']
+    if author:
+        lines.append(f'Design author {author}')
+    tools, _ = toolchain(full_revision=True)
+    lines += [f"{row['name']} {row['version']}" for row in tools if row['version'] and row['ok']]
+    return '\n'.join(lines) + '\n'
+
+
 def _artifacts(root, run, accepted, intent=None):
     from .studio_outputs import collect_outputs
 
     folder = root / 'downloads'
     output = collect_outputs(run, folder, allow_fabrication=accepted)
     sources = [('design.json', 'Design statement', root / 'design.json')]
+    if (root / 'versions.txt').is_file():
+        sources.append(('versions.txt', 'Build tool versions', root / 'versions.txt'))
     if intent is not None:
         output['intent'] = intent
         write_json(root / 'intent.json', intent)
@@ -184,6 +202,8 @@ def worker(root, request, author):
     try:
         with contextlib.redirect_stdout(sys.stderr), design_generate.stop_signals(), \
                 native_run.using(deadline=time.monotonic() + DEADLINE_S):
+            versions = _build_versions(author if request['mode'] == 'prose' else None)
+            (root / 'versions.txt').write_text(versions, encoding='utf-8')
             result = build(root, request, author=author, on_inspect=lambda: emit({'stage': 'inspect'}))
     except KeyboardInterrupt:
         return 130

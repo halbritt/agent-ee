@@ -6,7 +6,6 @@ import datetime
 import functools
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -19,7 +18,7 @@ import time
 
 from . import design, executor, harnesses, native_run, review_run
 from .spec_record import DELIMITER
-from .storage import digest, write_json
+from .storage import digest, read_json, write_json
 
 SCHEMA = 'agent-ee.design-generate/1'
 BENCHMARK_SCHEMA = 'agent-ee.design-benchmark/1'
@@ -834,8 +833,7 @@ def utc_now():
 
 @functools.cache
 def code_identity():
-    """The imported agent_ee package: a digest of every file, and the HEAD of the agent-ee
-    checkout it sits in, if any (git_dirty: the package differs from that HEAD)."""
+    """Identify a local checkout or extracted release. Only git can report pending edits."""
     package = Path(__file__).resolve().parent
     tree = hashlib.sha256()
     files = sorted(p for p in package.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
@@ -845,7 +843,7 @@ def code_identity():
     try:
         head = subprocess.run(['git', '--no-optional-locks', '-C', str(package), 'rev-parse', '--show-toplevel',
                                'HEAD'], capture_output=True, text=True, timeout=30)
-        lines = head.stdout.split()
+        lines = head.stdout.splitlines()
         if (head.returncode == 0 and len(lines) == 2 and Path(lines[0]).resolve() == package.parents[1]
                 and re.fullmatch(r'[0-9a-f]{40}', lines[1])):
             commit = lines[1]
@@ -854,6 +852,14 @@ def code_identity():
             dirty = bool(status.stdout.strip()) if status.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         pass
+    if commit is None:
+        try:
+            release = read_json(package.parents[1] / 'RELEASE.json')
+            revision = release.get('commit') if isinstance(release, dict) else None
+            if isinstance(revision, str) and re.fullmatch(r'[0-9a-f]{40}', revision):
+                commit = revision
+        except (OSError, ValueError):
+            pass
     return dict(package=str(package), files=len(files), tree_sha256=tree.hexdigest(), git_commit=commit,
                 git_dirty=dirty)
 
@@ -861,8 +867,8 @@ def code_identity():
 def router_checkout():
     """The kicad-route checkout builds route with as the run starts: its commit, clean-tree state
     and code digest (kicad_route_attempt.checkout_record), and why it would be refused. The build
-    uses the unified checkout resolver (AGENT_EE_KICAD_ROUTE_CHECKOUT -> /opt/kicad-route ->
-    sibling ../kicad-route); every routing attempt also records the checkout it ran."""
+    uses the unified checkout resolver, including the bundled router. Each routing
+    attempt records the checkout it ran."""
     from .kicad_route_attempt import checkout_record, resolve_kicad_route_checkout
     path = resolve_kicad_route_checkout()
     if not path.is_dir():

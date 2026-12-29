@@ -101,7 +101,7 @@ def _open_browser(url):
     print('Open the link above in a browser.', file=sys.stderr)
 
 
-def toolchain():
+def toolchain(*, full_revision=False):
     """Use the same native version, integrity and router probes as doctor."""
     from .cli import tool_report
     from .kicad_route_attempt import resolve_kicad_route_checkout
@@ -132,7 +132,9 @@ def toolchain():
         check = checks[name]
         version = check.get('version_output') or ''
         if name == 'kicad-route':
-            version = (check.get('commit') or '')[:12]
+            version = check.get('commit') or ''
+            if not full_revision:
+                version = version[:12]
         if name == 'ngspice':
             version = next((s.strip('* ') for s in version.splitlines() if 'ngspice-' in s), '').split(' : ')[0]
         ok = check.get('exit_code') == 0 and check.get('sha256') and not check.get('error')
