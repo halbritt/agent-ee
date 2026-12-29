@@ -26,6 +26,8 @@ cd agent-ee-0.2.0rc1-linux-x86_64
 
 Select **Build board**. The starter takes a signal through a resistor to a capacitor and an output header. Change the values or enter a target cutoff, then compare the calculated response with the ngspice result. The result view includes the saved schematic, copper, KiCad renders, a rotatable 3D model and the actual check findings.
 
+For setup help, open **Toolchain** in Studio or run `agent-ee studio --check` (`./studio --check` in the portable folder). Both test the native tools and sandbox without building a board.
+
 Studio serves the workspace on loopback. The starter and the hand-assembly JSON editor work without network access or a model. To send a brief to a signed-in Codex subscription, start with `./studio --allow-prose`. Review the proposed design choices, requirement links and unsupported items before relying on the result.
 
 ### Use the CLI

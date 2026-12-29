@@ -71,7 +71,8 @@ function toolchain() {
     const row = element('div', '', 'tool');
     const dot = element('span', '', 'dot');
     dot.dataset.ok = tool.ok;
-    row.append(dot, element('strong', tool.name), element('span', tool.version || (tool.ok ? 'Found' : 'Unavailable')));
+    const detail = tool.ok ? (tool.version || 'Found') : (tool.required === false ? 'Optional' : 'Unavailable');
+    row.append(dot, element('strong', tool.name), element('span', detail));
     if (tool.detail) row.append(element('p', tool.detail));
     return row;
   });

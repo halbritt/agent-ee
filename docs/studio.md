@@ -114,7 +114,7 @@ Recheck the board if you edit the KiCad files. The exports and check results ref
 - If a build stops, expand **Build stages** and read the error. Keep the run folder for diagnosis. A draft can help you find the problem. Rebuild from **Edit as new board** after correcting the inputs or the toolchain.
 - The internal review report in `build.log` can say `incomplete` even after export. Studio requests automated checks only. A full engineering review also needs the independent reviews and decisions described in the [build workflow](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/build-workflow.md). Use **Checks** and `checks.txt` to see which tests actually passed and what remains open.
 - To print a private link without opening a browser, use `./studio --no-browser`.
-- Check the native tools with `./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"` from the extracted folder. For the Debian package, run `agent-ee doctor --checks-only --router-checkout /usr/lib/agent-ee/crates/kicad-route`.
+- Run `./studio --check` from the extracted folder or `agent-ee studio --check` after package installation. This tests the same tools and sandbox as Studio, prints setup advice and exits. A missing required tool returns a nonzero status. Add `--allow-prose` to check for the local Codex executable and profile without calling a model.
 - Keep the extracted directory intact. Extract updates into a fresh directory and reopen the same workspace.
 - [Manual](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/README.md) · [Source and installation](https://github.com/halbritt/agent-ee/tree/v0.2.0-rc.1) · [Report an issue](https://github.com/halbritt/agent-ee/issues)
 

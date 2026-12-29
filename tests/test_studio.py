@@ -375,6 +375,30 @@ class StudioCase(unittest.TestCase):
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_check_setup_starts_neither_workspace_nor_server_and_gives_repair_hints(self):
+        optional = dict(name='Pillow', ok=False, required=False, detail='Install python3-pil.')
+        needed = dict(name='ngspice', ok=False, required=True, detail='Install ngspice.')
+        found = dict(name='kicad-cli', ok=True, required=True, version='10.0.9')
+        with patch.object(studio, 'Workspace', side_effect=AssertionError('workspace opened')), \
+                patch.object(studio_http, 'serve', side_effect=AssertionError('server opened')), \
+                patch.object(studio, 'toolchain') as probe, \
+                patch('sys.stdout', new_callable=StringIO) as out, \
+                patch('sys.stderr', new_callable=StringIO) as err:
+            probe.return_value = [optional, found], []
+            self.assertEqual(cli.main(['studio', '--check']), 0)
+            self.assertIn('10.0.9', out.getvalue())
+            self.assertIn('OPTIONAL', out.getvalue())
+            self.assertIn('Install python3-pil.', out.getvalue())
+            self.assertEqual(err.getvalue(), '')
+            with patch.object(studio, 'prose_unavailable', return_value='Sign in to Codex.'):
+                self.assertEqual(cli.main(['studio', '--check', '--allow-prose']), 1)
+                self.assertIn('Sign in to Codex.', out.getvalue())
+            probe.return_value = [optional, needed], ['ngspice']
+            self.assertEqual(cli.main(['studio', '--check']), 1)
+            self.assertIn('Install ngspice.', out.getvalue())
+            self.assertIn('ngspice', err.getvalue())
+            self.assertNotIn('Pillow', err.getvalue())
+
     def test_release_and_checkout_revisions_in_directories_with_spaces(self):
         generate = studio_job.design_generate
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'Studio App'

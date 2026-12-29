@@ -35,6 +35,8 @@ def configure_parser(sub):
     ui.add_argument('--open', type=Path, metavar='RUN', help='inspect an existing Studio or starter output directory')
     ui.add_argument('--port', type=int, default=0, help='loopback port (default: choose a free port)')
     ui.add_argument('--no-browser', action='store_true', help='print a private link without opening a browser')
+    ui.add_argument('--check', action='store_true',
+                    help='check the local tools and sandbox, then exit without opening a workspace')
     ui.add_argument('--allow-prose', action='store_true',
                     help='allow sending design briefs to a signed-in Codex subscription')
     ui.add_argument('--author', default=studio_job.DEFAULT_AUTHOR,
@@ -117,7 +119,8 @@ def toolchain(*, full_revision=False):
     def add(name, ok, version, help_text, *, required=True):
         if not ok and required:
             missing.append(name)
-        rows.append(dict(name=name, version=version, ok=bool(ok), detail='' if ok else help_text))
+        rows.append(dict(name=name, version=version, ok=bool(ok), required=required,
+                         detail='' if ok else help_text))
 
     hints = {
         'kicad-cli': 'Install KiCad 10 with kicad-cli.',
@@ -448,6 +451,28 @@ def headless(args):
     return 0
 
 
+def check_setup(author):
+    """Share the browser's tool checks and repair hints without starting a server."""
+    print(f'agent-ee Studio {__version__}', flush=True)
+    tools, missing = toolchain()
+    for tool in tools:
+        status = 'OK' if tool['ok'] else 'MISSING' if tool['required'] else 'OPTIONAL'
+        detail = tool['version'] if tool['ok'] else tool['detail']
+        print(f"{status:8}  {tool['name']:20}  {detail}".rstrip())
+    if author:
+        reason = prose_unavailable(author)
+        if reason:
+            print(f'MISSING   Codex                 {reason}')
+            missing = [*missing, 'Codex']
+        else:
+            print('FOUND     Codex                 Local profile only. Subscription access was not tested.')
+    if missing:
+        print('Setup required for ' + ', '.join(missing) + '.', file=sys.stderr)
+        return 1
+    print('Ready for an offline build.')
+    return 0
+
+
 def execute(args):
     from .studio_http import serve
 
@@ -457,6 +482,8 @@ def execute(args):
         if not 0 <= args.port <= 65535:
             raise ValueError('Use a port from 0 to 65535.')
         author = args.author if args.allow_prose else None
+        if args.check:
+            return check_setup(author)
         prose_unavailable(author)
         directory = args.workspace or Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'agent-ee/studio'
         workspace = Workspace(directory, author)
