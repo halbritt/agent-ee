@@ -1,8 +1,9 @@
+import { $, element, save } from './dom.js';
+import { designEditor } from './design.js';
 import { showDraft } from './draft.js';
 import { showMedia, closeMedia, snapshot } from './preview.js';
 import { renderReport } from './report.js';
 
-const $ = (id) => document.getElementById(id);
 const one = (selector) => document.querySelector(selector);
 const editor = $('intent');
 const titles = {
@@ -12,13 +13,6 @@ const titles = {
 const active = (job) => ['queued', 'cancelling', 'running'].includes(job.state);
 let config, current, timer, activeTimer, mode = 'starter', plan = 'outline';
 let loading = false, posting = false, revision = 0;
-
-function element(tag, text, className) {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  if (className) e.className = className;
-  return e;
-}
 
 function choose(group, selected) {
   for (const button of group.querySelectorAll('button')) {
@@ -191,12 +185,15 @@ function inputValues() {
   }));
 }
 
+const source = designEditor(() => api('starter', { values: inputValues() }), dialog);
+
 function reset(job) {
   for (const field of config.starter.fields) {
     $('value-' + field.id).value = job?.values?.[field.id] ?? field.default;
   }
   $('name').value = job?.name || config.starter.title;
   $('requirements').value = job?.requirements || '';
+  source.set(job?.design || '');
   switchMode(job?.mode || 'starter');
 }
 
@@ -207,11 +204,13 @@ function switchMode(nextMode) {
     if (nextMode === 'starter' && ['Untitled board', 'Signal divider'].includes(name.value)) name.value = config.starter.title;
   }
   mode = nextMode;
-  const prose = mode === 'prose';
-  $('starter').hidden = prose;
-  $('prose').hidden = !prose;
-  $('requirements').disabled = !prose;
-  for (const field of config.starter.fields) $('value-' + field.id).disabled = prose;
+  const prose = mode === 'prose', design = mode === 'design';
+  $('editor').classList.toggle('editing', design);
+  $('workspace').hidden = design;
+  $('design-summary').hidden = $('designer').hidden = $('source').disabled = !design;
+  $('starter').hidden = mode !== 'starter';
+  $('prose').hidden = $('requirements').disabled = !prose;
+  for (const field of config.starter.fields) $('value-' + field.id).disabled = mode !== 'starter';
   $('privacy').textContent = prose ? 'Uses your Codex subscription' : 'Runs locally without a model';
   choose($('modes'), one('[data-mode="' + mode + '"]'));
   applyHealth();
@@ -230,15 +229,18 @@ function updateDesign() {
   brief.setCustomValidity(oversize ? 'Shorten the brief to 32 KiB or less.'
     : brief.value.trim() ? '' : 'Describe the circuit to build.');
   $('name').setCustomValidity($('name').value.trim() ? '' : 'Enter a board name.');
+  if (mode === 'design') return;
   const valid = config.starter.fields.every(({id}) => $('value-' + id).validity.valid);
   showDraft(config.starter, inputValues(), mode, plan, valid);
 }
 
 editor.oninput = updateDesign;
-$('defaults').onclick = () => reset();
+$('defaults').onclick = () => source.replace(() => reset());
 $('modes').onclick = (event) => {
   const button = event.target.closest('[data-mode]');
-  if (button) switchMode(button.dataset.mode);
+  if (!button) return;
+  switchMode(button.dataset.mode);
+  if (mode === 'design' && !source.value) source.load();
 };
 $('plans').onclick = (event) => {
   const button = event.target.closest('[data-plan]');
@@ -259,14 +261,6 @@ $('use-example').onclick = () => {
   updateDesign();
   $('requirements').focus();
 };
-function save(blob, filename) {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 $('snapshot').onclick = async () => {
   try {
     const image = await snapshot();
@@ -326,6 +320,7 @@ editor.onsubmit = async (event) => {
   if ($('start').disabled || posting) return;
   const data = { name: $('name').value.trim(), mode };
   if (mode === 'prose') data.requirements = $('requirements').value;
+  else if (mode === 'design') data.design = source.value;
   else data.values = inputValues();
   posting = true;
   editor.setAttribute('aria-busy', 'true');
@@ -474,7 +469,8 @@ function navigate() {
     }
   } else {
     $('new').hidden = true;
-    $('editor').hidden = $('workspace').hidden = false;
+    $('editor').hidden = false;
+    $('workspace').hidden = mode === 'design';
     $('results').hidden = true;
     document.title = 'Studio · agent-ee';
     applyHealth();

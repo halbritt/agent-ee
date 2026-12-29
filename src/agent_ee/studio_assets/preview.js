@@ -1,6 +1,5 @@
-import { localURL } from './report.js';
+import { $, localURL } from './dom.js';
 
-const $ = (id) => document.getElementById(id);
 const scene = $('scene');
 const status = $('media-status');
 const labels = {

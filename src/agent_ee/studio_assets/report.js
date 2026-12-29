@@ -1,24 +1,8 @@
-const $ = (id) => document.getElementById(id);
+import { $, element, localURL } from './dom.js';
+import { designSummary } from './design.js';
+
 const tabs = document.querySelectorAll('[data-tab]');
 const tab = (name) => document.querySelector('[data-tab="' + name + '"]');
-
-export function localURL(file) {
-  if (!file?.url) return null;
-  try {
-    const url = new URL(file.url, location.href);
-    if (url.origin === location.origin && url.protocol === location.protocol) return url.href;
-  } catch {
-    // A partial build can have an unavailable artifact.
-  }
-  return null;
-}
-
-function element(tag, text, className) {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  if (className) e.className = className;
-  return e;
-}
 
 function select(name) {
   for (const button of tabs) {
@@ -335,6 +319,18 @@ function partsList(bom) {
 function inputs(job, starter) {
   const intent = job.output?.intent;
   const panel = $('inputs');
+  if (job.mode === 'design') {
+    panel.replaceChildren(element('h2', 'Local design'));
+    try {
+      panel.append(...designSummary(JSON.parse(job.design)));
+    } catch {
+      panel.append(element('p', 'Could not read the saved JSON.', 'warning'));
+    }
+    const raw = element('details', '', 'design-list');
+    raw.append(element('summary', 'Design JSON'), element('pre', job.design));
+    panel.append(raw);
+    return;
+  }
   panel.replaceChildren(element('h2', job.mode === 'prose' ? 'Design brief' : starter.title));
   if (job.mode === 'prose') {
     const brief = element('p', job.requirements, 'brief');
