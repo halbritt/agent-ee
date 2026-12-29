@@ -117,7 +117,10 @@ main > aside { border-right: 1px solid var(--line); padding: 30px var(--edge) 24
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Design editor */
-#intent { display: flex; flex-direction: column; gap: 24px; min-height: 100%; }
+#intent { display: flex; flex-direction: column; gap: 20px; min-height: 100%; }
+#modes .switch { display: flex; }
+#modes .quiet { margin: 6px 0 0 -5px; }
+#modes .quiet[aria-pressed=true] { color: var(--accent); background: #e3f5f0; }
 .switch { display: inline-flex; gap: 3px; border-radius: 10px; border: 1px solid #e2e9e8; padding: 3px; background: #f1f5f4; }
 .switch button { flex: 1 1 auto; color: #546969; border-radius: 7px; padding: 8px 11px; white-space: nowrap; }
 .switch button[aria-pressed=true] { color: var(--accent); background: #fff; box-shadow: 0 1px 4px #25453c22; }
@@ -166,6 +169,61 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 .submit p, .submit .notice { margin-bottom: 14px; }
 #start svg { margin-left: 3px; width: 20px; height: 20px; }
 #privacy { text-align: center; margin: 10px 0 0; font-size: .865rem; }
+
+/* Keep the raw source inside the form so it participates in native validation.
+   Desktop gives it the full right pane. Phone puts it above the build button. */
+#design-summary { border-top: 1px solid var(--line); padding-top: 18px; }
+#design-summary p { margin-top: 6px; }
+#design-summary code { font-size: .88rem; }
+.design-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 17px 0; }
+.design-facts dd { font-size: 1.05rem; }
+.design-list { border-top: 1px solid var(--line); }
+.design-list summary { padding: 10px 0; color: var(--accent); cursor: pointer; font-weight: 600; font-size: .94rem; }
+.design-list dl, .design-list pre { max-height: 240px; overflow: auto; margin: 0 0 12px; }
+.design-list dl > div { padding: 7px 2px; }
+.design-list dt { color: inherit; font-weight: 700; }
+.design-list dd { color: var(--muted); font-size: .9rem; font-weight: 400; }
+.design-list pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .84rem/1.5 var(--mono); }
+#designer { gap: 18px; }
+#designer button { font-size: .9rem; white-space: nowrap; }
+#designer .extra { margin-left: -4px; }
+#source {
+  flex: 1;
+  resize: none;
+  padding: 20px;
+  min-height: 425px;
+  background: #0e2028;
+  border-color: #46626b;
+  color: #def1ec;
+  caret-color: #7ce2c3;
+  font: .92rem/1.6 var(--mono);
+  tab-size: 2;
+  color-scheme: dark;
+}
+#source:focus { border-color: #98e1d1; outline-color: #32655b; }
+#source::placeholder { color: #abbfc3; white-space: pre-wrap; }
+.source-info { display: flex; align-items: baseline; gap: 7px 15px; flex-wrap: wrap; color: #bad0d5; font: .83rem var(--mono); }
+#source-status { flex: 1 1 190px; font: .91rem/1.5 Inter, "Segoe UI", Lato, sans-serif; color: #9be8d2; }
+#source-status.error { color: #ffc7b3; }
+@media (min-width: 761px) {
+  #editor.editing { grid-column: 1 / -1; padding: 0; border-right: 0; }
+  #editor.editing form { display: grid; grid-template-columns: var(--sidebar) minmax(0,1fr); grid-template-rows: auto auto auto 1fr auto; column-gap: 0; }
+  #editor.editing form > :not(#designer) { grid-column: 1; margin-inline: var(--edge); }
+  #editor.editing .panel-title { margin-top: 30px; }
+  #editor.editing .submit { margin-bottom: 24px; }
+  #designer { grid-column: 2; grid-row: 1 / 6; min-height: calc(100dvh - var(--mast)); }
+  #source { height: 0; }
+}
+@media (max-width: 980px) {
+  #designer .extra, #designer button > svg { display: none; }
+}
+@media (max-width: 760px) {
+  #designer { margin-inline: calc(-1 * var(--edge)); }
+  #designer .toolbar { align-items: center; flex-wrap: wrap; }
+  #designer .actions { flex-direction: row; }
+  #source { min-height: 48dvh; padding: 12px; font-size: 16px; }
+  #source-status { flex-basis: 100%; }
+}
 
 /* Draft and saved-board workspaces */
 .viewer {

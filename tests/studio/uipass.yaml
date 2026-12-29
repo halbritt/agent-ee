@@ -21,6 +21,17 @@ surfaces:
           - {type: fill, selector: '#value-resistance_ohm', value: '22000'}
           - {type: click, selector: '[data-plan="circuit"]'}
         ready: '#drawing .schematic'
+      json-editor:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '[data-mode="design"]'}
+        ready: '#design-info .design-facts'
+      json-invalid:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '[data-mode="design"]'}
+          - {type: fill, selector: '#source', value: '{"missing": }'}
+        ready: '#source[aria-invalid="true"]'
       prose:
         route: /fixture/
         actions:
