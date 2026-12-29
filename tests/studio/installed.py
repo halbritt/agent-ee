@@ -143,8 +143,7 @@ def inspect(page, project, output):
     shot('model-back')
     view('nets')
     metrics = {row['label']: row['value'] for row in project['output']['metrics']}
-    length = float(page.locator('#net-length').inner_text().split()[0])
-    assert f'{length:.2f} mm' == metrics['Track length']
+    assert page.locator('#net-length').inner_text() == metrics['Track length']
     assert page.locator('#net-vias').inner_text() == str(metrics['Vias'])
     page.locator('#net-search').fill('R1')
     expect(page.locator('#net-note')).to_contain_text('R1')

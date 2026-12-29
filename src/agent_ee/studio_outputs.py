@@ -242,7 +242,10 @@ def _summary(rows, facts, accepted):
             warnings.append('Could not confirm the saved board thickness. Check the stackup in KiCad before ordering.')
         metric('Copper layers', facts['layers'])
         metric('Footprints', facts['footprints'])
-        metric('Track length', f'{route["length_mm"]:.2f} mm')
+        # Use the same mm precision as the saved copper map. Short routes
+        # commonly include half a hundredth from the centers of SMD pads.
+        length = f'{route["length_mm"]:.6f}'.rstrip('0').rstrip('.')
+        metric('Track length', f'{length} mm')
         metric('Vias', route['vias'])
     for kind, label in (('erc', 'Electrical rules'), ('drc', 'Board rules')):
         row = _final_check(rows, kind)

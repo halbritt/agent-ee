@@ -109,6 +109,8 @@ class StudioOutputTests(unittest.TestCase):
         self.render.return_value = facts, {}, [], {}
         job = studio_outputs.collect_outputs(self.run, self.out)
         self.assertIn(dict(label='Nominal thickness', value='1.6 mm'), job['metrics'])
+        self.assertIn(dict(label='Track length', value='19.315 mm'), job['metrics'])
+        self.assertIn('Track length — 19.315 mm', (self.out / 'checks.txt').read_text())
         self.assertIn('Nominal thickness — 1.6 mm', (self.out / 'checks.txt').read_text())
         facts['thickness_mm'] = None
         _, metrics, warnings = studio_outputs._summary([], facts, True)

@@ -56,7 +56,7 @@ export async function display(scene, url, signal, target) {
       $('net-' + kind).textContent = source.reduce((n, row) => n + row[kind].length, 0);
     }
     const total = source.reduce((n, row) => n + row.length_mm, 0);
-    $('net-length').textContent = mm(net ? net.length_mm : Number(total.toFixed(6)));
+    $('net-length').textContent = mm(Number(total.toFixed(6)));
   }
 
   function refresh() {
