@@ -10,10 +10,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.append(str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src"))
 
-from agent_ee import studio_http, studio_intent, studio_job, studio_render
-from agent_ee.storage import digest
+from agent_ee import studio_http, studio_intent, studio_job, studio_render  # noqa: E402
+from agent_ee.storage import digest  # noqa: E402
 
 
 def net_map():
@@ -80,7 +80,7 @@ class Fixture:
             response=dict(step_v=1, output_net="OUT", samples=[[0, 0], [1, .63], [3, .95]],
                           measurements=[dict(at_ms=1, measured=.63, min=.62, max=.64, within_limits=True)]))
 
-    def config(self):
+    def config(self, *, probe=True):
         return dict(starter=self.starter, ready=True, version="test", tools=[], jobs=list(self.jobs.values()),
                     prose=False, prose_reason="Start Studio with --allow-prose and sign in to Codex.")
 

@@ -134,6 +134,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, (ASSETS / 'index.html').read_bytes(), 'text/html; charset=utf-8')
             if route == 'api/config':
                 return self._reply(200, space.config())
+            if route == 'api/workspace':
+                return self._reply(200, space.config(probe=False))
         elif route == 'api/starter':
             from .studio_intent import starter_design
             body = self._body()

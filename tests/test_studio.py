@@ -82,6 +82,33 @@ class StudioCase(unittest.TestCase):
         self.assertFalse(data['prose'])
         self.assertTrue(data['starter']['fields'])
 
+    def test_opening_the_editor_or_history_does_not_wait_for_native_probes(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def slow_probe():
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return [], ['ngspice']
+
+        with patch.object(studio, 'toolchain', side_effect=slow_probe) as probe:
+            settings = self.request('api/workspace')[1]
+            self.assertTrue(settings['checking'])
+            self.assertFalse(settings['ready'])
+            self.assertTrue(settings['starter']['fields'])
+            probe.assert_not_called()
+            thread = threading.Thread(target=self.workspace.config)
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(self.request('api/workspace')[1]['jobs'], [])
+            finally:
+                release.set()
+                thread.join(5)
+            self.assertFalse(self.request('api/workspace')[1]['checking'])
+            self.assertEqual(self.request('api/jobs', REQUEST)[0], 400)
+            probe.assert_called_once_with()
+        self.assertTrue(self.request('api/config')[1]['ready'])
+
     def test_session_url_required_and_other_origins_refused(self):
         for path in ('/', '/api/config', '/another/api/config', '/index.html', '/vendor/../studio.py'):
             self.assertEqual(self.request(path, absolute=True)[0], 404)

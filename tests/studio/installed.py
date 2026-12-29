@@ -153,6 +153,7 @@ def exercise(app, output, existing):
         page.goto(url)
         if not existing:
             page.locator('#drawing svg').wait_for()
+            page.locator('#tools .dot[data-ok=true], #tools .dot[data-ok=false]').wait_for(timeout=160000)
             page.locator('#tools').click()
             page.locator('dialog[open]').wait_for()
             page.screenshot(path=output / 'toolchain.png', full_page=True)

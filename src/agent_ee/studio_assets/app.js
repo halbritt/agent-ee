@@ -21,7 +21,7 @@ function choose(group, selected) {
 }
 
 async function api(path, body) {
-  const options = { cache: 'no-store', signal: AbortSignal.timeout(30000) };
+  const options = { cache: 'no-store', signal: AbortSignal.timeout(path === 'config' ? 150000 : 30000) };
   if (body) {
     options.method = 'POST';
     options.headers = { 'Content-Type': 'application/json', 'X-Agent-EE': 'studio' };
@@ -63,6 +63,10 @@ $('dialog').onclick = (event) => {
 };
 
 function toolchain() {
+  if (config.checking) {
+    dialog('Local toolchain', element('p', 'Checking KiCad and local tools… You can keep editing.'));
+    return;
+  }
   const rows = config.tools.map((tool) => {
     const row = element('div', '', 'tool');
     const dot = element('span', '', 'dot');
@@ -72,7 +76,8 @@ function toolchain() {
     return row;
   });
   const refresh = element('button', 'Refresh status', 'border');
-  refresh.onclick = () => refreshConfig(toolchain);
+  refresh.onclick = checkTools;
+  if (config.probeError) rows.unshift(element('p', config.probeError, 'error'));
   dialog('Local toolchain', element('p', 'agent-ee ' + config.version),
     ...rows, element('p', config.prose ? 'Prose generation is enabled.' : config.prose_reason), refresh);
 }
@@ -94,8 +99,9 @@ function historyList() {
 }
 
 function applyHealth() {
-  one('#tools .dot').dataset.ok = config.ready;
-  $('tools').setAttribute('aria-label', config.ready ? 'Toolchain ready' : 'Toolchain needs attention');
+  one('#tools .dot').dataset.ok = config.checking ? 'checking' : config.ready;
+  $('tools').setAttribute('aria-label', config.checking ? 'Checking toolchain'
+    : config.ready ? 'Toolchain ready' : 'Toolchain needs attention');
   const badge = one('#builds .count');
   badge.textContent = config.jobs.length;
   badge.hidden = !config.jobs.length;
@@ -103,11 +109,13 @@ function applyHealth() {
     : config.prose_reason || 'Run agent-ee studio --allow-prose with a signed-in Codex subscription to enable builds from text.');
   $('blocking').hidden = config.ready;
   $('blocking').replaceChildren();
-  if (!config.ready) {
+  if (config.checking) {
+    $('blocking').textContent = 'Checking KiCad and local tools…';
+  } else if (!config.ready) {
     const link = element('button', 'Check toolchain', 'quiet');
     link.type = 'button';
     link.onclick = toolchain;
-    $('blocking').append('Setup is incomplete. ', link);
+    $('blocking').append(config.probeError ? 'Tool check failed. ' : 'Setup is incomplete. ', link);
   }
   const busy = config.jobs.find(active);
   $('busy').hidden = !busy;
@@ -130,18 +138,36 @@ function applyHealth() {
   $('start').disabled = posting || !!busy || !config.ready || (mode === 'prose' && !config.prose);
 }
 
-async function refreshConfig(next) {
+async function checkTools() {
+  config.checking = true;
+  config.ready = false;
+  applyHealth();
+  const showingTools = () => $('dialog').open && $('dialog-title').textContent === 'Local toolchain';
+  if (showingTools()) toolchain();
   try {
-    config = await api('config');
+    const { ready, tools, prose, prose_reason } = await api('config');
+    Object.assign(config, { ready, tools, prose, prose_reason, probeError: '' });
+  } catch (error) {
+    config.probeError = error.message;
+    config.tools = [];
+  }
+  config.checking = false;
+  applyHealth();
+  if (showingTools()) toolchain();
+}
+
+async function openHistory() {
+  try {
+    config.jobs = (await api('workspace')).jobs;
     applyHealth();
-    next();
+    historyList();
   } catch (error) {
     dialog('Workspace unavailable', element('p', error.message));
   }
 }
 
 $('tools').onclick = toolchain;
-$('builds').onclick = () => refreshConfig(historyList);
+$('builds').onclick = openHistory;
 
 // Form controls come from the local starter definition, including its bounds.
 function configure() {
@@ -483,10 +509,11 @@ async function start() {
   if (loading) return;
   loading = true;
   try {
-    config = await api('config');
+    config = await api('workspace');
     $('builds').disabled = $('tools').disabled = $('new').disabled = false;
     configure();
     navigate();
+    if (config.checking) checkTools();
     window.addEventListener('hashchange', navigate);
   } catch (error) {
     loadError(error);

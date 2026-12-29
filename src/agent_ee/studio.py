@@ -273,6 +273,7 @@ class Workspace:
         self.attached = {}
         self.closed = False
         self.health = None
+        self.probe_lock = threading.Lock()
         self.checked = 0
 
     @contextmanager
@@ -351,19 +352,30 @@ class Workspace:
                 continue
         return sorted(rows, key=lambda job: job['created'], reverse=True)
 
-    def config(self):
+    def config(self, *, probe=True):
         from .studio_intent import starter
+        requested = time.monotonic()
+        if probe:
+            # Coalesce simultaneous requests, but a deliberate refresh should
+            # recheck an installation. Browsing and cancellation stay responsive.
+            with self.probe_lock:
+                if self.checked <= requested:
+                    health = toolchain()
+                    with self.lock:
+                        self.health = health
+                        self.checked = time.monotonic()
         with self.lock:
-            if not self.health or time.monotonic() - self.checked > 10:
-                self.health = toolchain()
-                self.checked = time.monotonic()
-            tools, missing = self.health
+            checking = self.health is None or requested - self.checked > 10
+            tools, missing = ([], []) if checking else self.health
         reason = prose_unavailable(self.author)
-        return dict(version=__version__, ready=not missing, tools=tools, prose=not reason,
+        return dict(version=__version__, ready=not checking and not missing, checking=checking,
+                    tools=tools, prose=not reason,
                     prose_reason=reason, starter=starter(), jobs=self.recent())
 
     def submit(self, request):
         inputs = studio_job.validate_request(request, prose=self.author is not None)
+        if self.health is None:
+            self.config()
         with self.lock:
             if self.closed or self.current and self.current.thread.is_alive():
                 raise Busy('A build is already running. Wait for it to finish or cancel it in Recent builds.')
