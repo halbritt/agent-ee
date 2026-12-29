@@ -1,0 +1,338 @@
+"""Collect native project, inspection views and checked exports for the local Studio."""
+import csv
+import fcntl
+import math
+import shutil
+import tempfile
+from pathlib import Path
+
+from . import fab_export, fab_package, native_run, retained_run, studio_render
+from .requirement_map import input_inventory
+from .retained_run import retained_path
+from .stage_receipts import tree_identity
+from .storage import digest, read_json
+
+_PROJECT = ('.kicad_pcb', '.kicad_pro', '.kicad_sch', '.kicad_dru', '.kicad_wks',
+            '.kicad_sym', '.kicad_mod', '.step', '.stp', '.stepz', '.wrl', '.igs', '.iges')
+_VIEWS = dict(perspective='Perspective', front='Front', back='Back', model='Interactive 3D model',
+              schematic='Schematic · page 1', copper_front='Front copper', copper_back='Back copper')
+_ASSEMBLY = {'hand': 'Hand assembly. Choose parts with the specified values and footprints.',
+             'jlcpcb': 'Check availability and confirm each part, orientation and polarity in the supplier preview.'}
+_PHYSICAL = 'Supplier preview, mechanical fit, assembly inspection and bench tests remain open.'
+
+
+def _archive(target, root, files):
+    """Preserve KiCad's relative library references and the fabrication manifest layout."""
+    members = []
+    for name in sorted(files):
+        if '\\' in name or ':' in name or any(ord(c) < 32 for c in name):
+            raise ValueError(f'Unsafe ZIP path {name!r}')
+        path = retained_path(root, name)
+        if not path.is_file():
+            raise ValueError(f'Missing package file {name}')
+        members.append((name, path))
+    fab_export.write_zip(target, members)
+
+
+def _project(candidate, scope, files, out):
+    board = scope['board']
+    project = str(Path(board).with_suffix('.kicad_pro'))
+    for name, suffix in ((board, '.kicad_pcb'), (project, '.kicad_pro'), (scope['schematic'], '.kicad_sch')):
+        if not name.endswith(suffix) or name not in files or not retained_path(candidate, name).stat().st_size:
+            raise ValueError(f'Missing native KiCad file {name}')
+    selected = [name for name in files if name.lower().endswith(_PROJECT)
+                or Path(name).name in ('fp-lib-table', 'sym-lib-table')]
+    _archive(out / 'kicad-project.zip', candidate, selected)
+
+
+def _manufacturing(run, report, stage, scope, files, rows, out):
+    """Use the package stage and its final, possibly rotation-corrected CPL only."""
+    summary = report.get('qualification', {})
+    if summary.get('dimensions', {}).get('file_release') != 'pass' or (
+            digest(retained_path(run, 'qualification.json')) != summary.get('sha256')
+            or retained_run.qualification(run).get('accepted') is not True):
+        raise ValueError('Build has no current file release')
+    package = read_json(retained_path(stage.directory, 'accepted-package.json'))
+    review = retained_path(stage.directory, 'review')
+    checks = [row for row in rows if row['kind'] == 'fab_package']
+    if len(checks) != 1:
+        raise ValueError('Expected one final fabrication package')
+    check = checks[0]
+    fab = retained_path(review, f'work/{check["id"]}/fab')
+    artifacts = fab_package.artifact_record(review, check)
+    board = scope['board']
+    if (artifacts != package['artifacts'] or artifacts != check['details']['artifacts']
+            or artifacts['board_path'] != board or artifacts['board_sha256'] != files[board]
+            or any(files.get(name) != pin for name, pin in package['native_files'].items())):
+        raise ValueError('Fabrication files do not match the checked KiCad project')
+    manifest = read_json(fab / 'manifest.json')
+    _archive(out / 'manufacturing.zip', fab, [*manifest['files'], 'manifest.json'])
+    for name in fab_package.REQUIRED_FILES:
+        shutil.copyfile(fab / name, out / name)
+    with (out / 'bom.csv').open(encoding='utf-8', newline='') as stream:
+        return [dict(references=row['Designator'], footprint=row['Footprint'], quantity=int(row['Quantity']),
+                     value=row['Comment'], manufacturer=row['Manufacturer'], part_number=row['Partnumber'],
+                     supplier_code=row['LCSC Part #']) for row in csv.DictReader(stream)]
+
+
+def _native_reports(stage, files, scope, out):
+    """Show all native issues, including waived and advisory issues."""
+    if stage.name != 'package':
+        return [], [], None
+    review = retained_path(stage.directory, 'review')
+    result = read_json(retained_path(review, 'result.json'))
+    captured = read_json(retained_path(review, 'candidate.json'))
+    for name in (scope['board'], scope['schematic']):
+        if captured['files'].get(name) != files[name]:
+            raise ValueError(f'Final checks refer to a different {name}')
+    rows = result['checks']
+    for kind in ('erc', 'drc'):
+        # A projected DRC can exclude opens from grading. Always use the last full check.
+        check = next((row for row in reversed(rows) if row['kind'] == kind
+                      and not row.get('details', {}).get('projection')), None)
+        if check is None or check['execution'] != 'ok':
+            raise ValueError(f'Missing final {kind.upper()}')
+        name = f'work/{check["id"]}/{kind}.json'
+        raw = retained_path(review, name)
+        if digest(raw) != result['artifact_hashes'].get(name):
+            raise ValueError(f'Final {kind.upper()} report changed')
+        shutil.copyfile(raw, out / f'{kind}.json')
+    transient = next((row for row in rows if row['kind'] == 'rc_transient' and row['execution'] == 'ok'), None)
+    response = None
+    if transient:
+        params = next(item['params'] for item in scope['checks'] if item['id'] == transient['id'])
+        name = f'work/{transient["id"]}/result.raw'
+        raw = retained_path(review, name)
+        if digest(raw) != result['artifact_hashes'].get(name):
+            raise ValueError('Simulation trace changed')
+        response = _response(raw, transient['details'], params['output_net'], out)
+    return rows, result.get('limitations', []), response
+
+
+def _response(path, details, output_net, out):
+    """Read the voltage vector identified by the RC check from the same ngspice trace."""
+    names = [name.lower() for name in details['raw']['variables']]
+    points = details['raw']['points']
+    node = details['node_map'][output_net]
+    index = names.index(f'v({node})'.lower())
+    # The RC check has already validated the binary float64 data and reported its shape.
+    data = path.read_bytes()
+    offset = data.index(b'Binary:\n') + len(b'Binary:\n')
+    if names[0] != 'time' or points < 2 or len(data) - offset != 8 * points * len(names):
+        raise ValueError('Unexpected transient simulation dimensions')
+    trace = memoryview(data)[offset:].cast('d')
+    samples = []
+    previous = -1
+    with (out / 'response.csv').open('w', encoding='ascii', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(('time_ms', 'output_v'))
+        for i in range(points):
+            start = i * len(names)
+            time_ms, volts = trace[start] * 1000, trace[start + index]
+            if not math.isfinite(time_ms) or not math.isfinite(volts) or time_ms <= previous:
+                raise ValueError('Invalid transient sample or time axis')
+            previous = time_ms
+            writer.writerow((time_ms, volts))
+            # Keep both endpoints. The downloadable CSV always carries the full trace.
+            if points <= 2000 or i == round(len(samples) * (points - 1) / 1999):
+                samples.append([time_ms, volts])
+    readings = [dict(name=name, **value) for name, value in details['measurements'].items()]
+    return dict(output_net=output_net, step_v=details['step_v'], samples=samples,
+                measurements=sorted(readings, key=lambda reading: reading['at_ms']))
+
+
+def _state(rows):
+    if any(row['execution'] != 'ok' or row['outcome'] == 'defect' for row in rows):
+        return 'fail'
+    if not rows or any(row['outcome'] not in ('pass', 'info') for row in rows):
+        return 'unknown'
+    if any(any(item.get('exceeded', True) for item in row.get('details', {}).get('advisories', []))
+           for row in rows):
+        return 'warning'
+    return 'pass' if all(row['outcome'] == 'pass' for row in rows) else 'unknown'
+
+
+def _summary(rows, facts, accepted):
+    """Short Studio summary. Preserve full check summaries in the downloadable text."""
+    checks, metrics, warnings = [], [], []
+
+    def check(label, state, detail):
+        checks.append(dict(label=label, state=state, detail=detail))
+
+    def metric(label, value):
+        metrics.append(dict(label=label, value=str(value)))
+
+    if facts:
+        route = facts['routing']
+        metric('Board size', f'{facts["width_mm"]:g} × {facts["height_mm"]:g} mm')
+        metric('Copper layers', facts['layers'])
+        metric('Footprints', facts['footprints'])
+        metric('Track length', f'{route["length_mm"]:.2f} mm')
+        metric('Vias', route['vias'])
+    for kind, label in (('erc', 'Electrical rules'), ('drc', 'Board rules')):
+        row = next((r for r in reversed(rows) if r['kind'] == kind and not r['details'].get('projection')), None)
+        if not row:
+            check(label, 'unknown', f'No final {kind.upper()} report')
+            continue
+        details = row['details']
+        issues = details['violations']
+        text = [f'{issues} violations']
+        if kind == 'drc':
+            opens, mismatches = details['unconnected_items'], details['schematic_parity']
+            issues += opens + mismatches
+            metric('Open connections', opens)
+            text.extend([f'{opens} opens', f'{mismatches} parity issues'])
+        if issues:
+            warnings.append(f'{kind.upper()} reports {issues} issues, including any waivers. See {kind}.json.')
+        state = _state([row])
+        check(label, 'warning' if issues and state == 'pass' else state, ' · '.join(text))
+
+    for label, kinds in (
+            ('Netlist parity', {'netlist_parity': 'Circuit intent against schematic'}),
+            ('Circuit checks', {'topology_rules': 'Topology', 'active_spice': 'SPICE', 'rc_transient': 'RC transient',
+                                'interval_assertions': 'Intervals', 'design_rules': 'Design rules'}),
+            ('Placement', {'placement': 'Placement', 'decoupling_loops': 'Decoupling loops'}),
+            ('Manufacturing rules', {'fab_profile': 'Fabrication profile', 'dfm_geometry': 'Geometry',
+                                      'geometry': 'Copper width', 'board_envelope': 'Board envelope'}),
+            ('Fabrication files', {'fab_package': 'Package consistency', 'fab_roundtrip': 'Round trip'})):
+        selected = [row for row in rows if row['kind'] in kinds]
+        if not selected:
+            continue
+        names = [row['details']['criterion'].split('/')[0].replace('-', ' ').capitalize()
+                 if row['kind'] == 'placement' else kinds[row['kind']] for row in selected]
+        check(label, _state(selected), ' · '.join(dict.fromkeys(names)))
+    if facts:
+        below = len(route['below_class'])
+        status = 'warning' if below else 'pass' if route['tracks'] or route['vias'] else 'unknown'
+        check('Net-class sizes', status, f'{route["tracks"]} segments and arcs · {route["vias"]} vias · '
+              f'{below} below class size')
+        if below:
+            warnings.append(f'{below} copper features are smaller than their net-class settings. See checks.txt.')
+    else:
+        check('Net-class sizes', 'unknown', 'Could not measure the saved copper')
+    if not accepted:
+        warnings.insert(0, 'Draft project only. The build did not release manufacturing files.')
+    return checks, metrics, warnings
+
+
+def _report(job, stage, report, rows, limitations, facts, versions):
+    lines = ['KiCad project inspection', f'Saved build stage — {stage.name}',
+             f'Build KiCad version — {report["inputs"]["runtime"].get("kicad_version", "unavailable")}']
+    lines.extend(f'{name} for inspection — {version}' for name, version in versions.items())
+    lines += ['', _ASSEMBLY[job['assembly']], _PHYSICAL, *job['warnings'], '']
+    lines.extend(f'{row["label"]} — {row["value"]}' for row in job['metrics'])
+    lines += ['', 'Final software checks']
+    lines.extend(f'{row["label"]} ({row["state"]}) — {row["detail"]}' for row in job['checks'])
+    if facts:
+        lines += ['', 'Farthest member from the group anchor on saved footprint origins']
+        if not facts['grouping']:
+            lines.append('No group measurements available.')
+        for group in facts['grouping']:
+            span = group['max_span_mm']
+            value = 'unknown' if span is None else f'{span:.3f} mm'
+            lines.append(f'{group["name"]} at {group["anchor"]} — {value}')
+        lines += ['', 'Copper smaller than the net-class track width, via diameter or drill',
+                  'These comparisons use preferred class sizes. Native DRC applies separate rules.']
+        if not facts['routing']['below_class']:
+            lines.append('None found.')
+        for item in facts['routing']['below_class']:
+            sizes = ', '.join(f'{label} {size["actual_mm"]:g} mm vs {size["class_mm"]:g} mm'
+                              for label, size in item['below'].items())
+            lines.append(f'{item["kind"]} {item["net"]} ({item["net_class"]}) at {item["start_mm"]} mm, '
+                         f'{sizes} [{item["uuid"]}]')
+        lines += ['', 'Model coverage measures local file availability. Inspect the geometry for missing parts.']
+        if facts['missing_models']:
+            lines.append('Unresolved model references — ' + ', '.join(facts['missing_models']))
+    if response := job.get('response'):
+        lines += ['', f'Ideal unloaded response of {response["output_net"]} to a {response["step_v"]:g} V step']
+        for value in response['measurements']:
+            lines.append(f'{value["at_ms"]:g} ms — {value["measured"]:g} V')
+        lines.append('The simulation excludes loading, tolerance, temperature and hardware effects.')
+    if rows:
+        lines += ['', 'Recorded checks on the final candidate']
+        for row in rows:
+            lines.append(f'{row["id"]} ({row["kind"]}, {row["outcome"]}) — {row["summary"]}')
+            ignored = row.get('details', {}).get('ignored_checks')
+            if ignored:
+                lines.append('  Ignored by KiCad — ' + ', '.join(ignored))
+        lines += ['', 'The ERC and DRC JSON files list all native findings and locations.']
+    lines += ['', 'Coverage limits', *limitations]
+    return '\n'.join(lines) + '\n'
+
+
+def _collect(run, scratch, out):
+    report = retained_run.snapshot(run, checkpoint=native_run.checkpoint)
+    plan = retained_run.read_plan(run, report) or {}
+    stages = retained_run.completed(run, report)
+    if not any(stage.name == 'schematic' for stage in stages):
+        raise ValueError('No completed native schematic to inspect')
+    stage = stages[-1]
+    scope = retained_run.scope(run, report).document
+    files = input_inventory(stage.candidate, checkpoint=native_run.checkpoint)
+    _project(stage.candidate, scope, files, out)
+    rows, limitations, response = _native_reports(stage, files, scope, out)
+    accepted = report['accepted'] is True and report['status'] == 'accepted'
+    released = []
+    assembly = 'hand' if plan.get('assembly') == 'hand' else 'jlcpcb'
+    if accepted:
+        if stage.name != 'package':
+            raise ValueError('Accepted build lacks a completed package')
+        released = _manufacturing(run, report, stage, scope, files, rows, out)
+    groups = plan.get('placement', {}).get('groups')
+    facts, views, notices, versions = studio_render.inspect(stage.candidate, scope, groups, scratch, out)
+    checks, metrics, warnings = _summary(rows, facts, accepted)
+    job = dict(files=[], views=views, checks=checks, metrics=metrics, warnings=warnings + notices,
+               assembly=assembly, bom=released)
+    if response:
+        job['response'] = response
+    if facts:
+        counts = facts['model_counts']
+        job['models'] = dict(total=counts['footprints'], present=counts['footprints_fully_resolved'])
+        if facts['missing_models']:
+            job['warnings'].append('Some 3D models could not be resolved. See checks.txt for details.')
+    (out / 'checks.txt').write_text(_report(job, stage, report, rows, limitations, facts, versions), encoding='utf-8')
+
+    def include(name, label, group):
+        path = retained_path(out, name)
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f'Missing Studio file {name}')
+        job['files'].append(dict(file=name, label=label, group=group, bytes=path.stat().st_size))
+
+    include('kicad-project.zip', 'KiCad project' if accepted else 'Draft KiCad project', 'project')
+    if accepted:
+        include('manufacturing.zip', 'Manufacturing package', 'fabrication')
+        include('gerbers.zip', 'Gerbers and drills', 'fabrication')
+        include('bom.csv', 'Bill of materials', 'fabrication')
+        include('cpl.csv', 'Component positions', 'fabrication')
+    if (out / 'schematic.pdf').is_file():
+        include('schematic.pdf', 'Full schematic', 'inspection')
+    for key, name in views.items():
+        include(name, _VIEWS[key], 'inspection')
+    if response:
+        include('response.csv', 'Simulated step response', 'reports')
+    include('checks.txt', 'Board inspection and checks', 'reports')
+    if rows:
+        include('erc.json', 'KiCad ERC report', 'reports')
+        include('drc.json', 'KiCad DRC report', 'reports')
+    if (tree_identity(stage.directory, checkpoint=native_run.checkpoint) != stage.record['tree']
+            or retained_run.load_report(run) != report):
+        raise ValueError('Build changed during Studio export')
+    return job
+
+
+def collect_outputs(run: Path, out: Path) -> dict:
+    """Export a completed candidate into a fresh directory, outside the retained build."""
+    run, out = Path(run).resolve(), Path(out).absolute()
+    if out.is_symlink() or out.exists() or out.resolve().is_relative_to(run):
+        raise ValueError('Use a new Studio output directory outside the build')
+    with retained_path(run, '.lock').open('rb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=out.parent, prefix='.studio-') as tmp:
+            scratch = Path(tmp)
+            staged = scratch / 'downloads'
+            staged.mkdir()
+            result = _collect(run, scratch, staged)
+            native_run.checkpoint()
+            staged.rename(out)
+            return result
