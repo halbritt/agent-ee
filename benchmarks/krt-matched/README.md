@@ -31,9 +31,10 @@ git -C kicad-demos sparse-checkout set demos
 git clone --depth 1 https://github.com/OLIMEX/ESP32-DevKit-LiPo.git
 ```
 
-Both arms run on the host. agent-ee uses its existing router-checkout discovery
-(installed `/opt/kicad-route`, then the sibling of the primary checkout), or
-`AGENT_EE_KICAD_ROUTE_CHECKOUT` when set. Run `mise run doctor` first. Jobs stay
+Both arms run on the host. agent-ee uses `AGENT_EE_KICAD_ROUTE_CHECKOUT`
+when set, then its built-in engine, then installed `/opt/kicad-route` or a
+sibling checkout. To check the bundled router, use
+`./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"`. Jobs stay
 in their output directories, so native report paths remain valid. No CI image
 is required.
 Before each agent-ee cell, the harness verifies the selected placement binary

@@ -142,7 +142,7 @@ local planner at `build/placement-engine/agent-ee-placement` and selects it
 for child processes. For legacy development an explicit `AGENT_EE_RUST_PLANNER`
 can override this. The link installer never needs elevated privileges.
 
-[scripts/build_placement_engine.py][scripts/build_placement_engine.py](../scripts/build_placement_engine.py) separates
+[scripts/build_placement_engine.py](../scripts/build_placement_engine.py) separates
 dependency acquisition (`fetch`), offline unit tests and compilation (`build`),
 and compiler-free receipt validation (`verify`). Verification checks the binary,
 Cargo lock, compiler identity, Rust sources, compiled locality data and build
@@ -162,15 +162,18 @@ Maintainers can refresh the sources from a local checkout using
 Choose the current committed revision at the start of the run. The script
 reads a Git archive and writes the native source, tests, bridge, upstream
 notice and revision under `crates/kicad-route`. Review the diff and rebuild.
-Run `mise run test:router` and the native integration checks before shipping.
+Run `mise run test:router` and `mise run test:studio` after `mise run build:native`.
+The latter selects both engines from the current checkout for a complete
+offline starter build and the Studio checks. It requires KiCad and its libraries.
 
 To reproduce the download, start from a clean committed checkout after
 `build:native` and run `mise run package:linux` or
 `/usr/bin/python3 scripts/package_release.py`. Use the same `--target-dir`
 for both commands if you set a custom cache. The archive and `SHA256SUMS`
 go to `build/release/` unless you set `--out`. Add `--deb` on an amd64 host with `dpkg-dev` for the application-menu package. The script collects license
-notices from the local Cargo cache. Verify the extracted copy with no router
-or planner overrides and run the first board from that copy.
+notices from the local Cargo cache. Verify the extracted copy with the
+[browser installation check](../TEST_INFRA.md#studio-in-a-browser). It clears
+router and planner overrides and builds the first board from that copy.
 
 ## Container image
 

@@ -96,6 +96,15 @@ run = "mise run host:exec -- --timeout 45m --weight 1 -- /usr/bin/python3 script
 description = "Pack a Linux Studio tarball after build:native"
 run = "mise run host:exec -- --timeout 30m --weight 1 -- /usr/bin/python3 scripts/package_release.py"
 
+[tasks."test:studio"]
+description = "Test the offline Studio, native starter, previews and downloads with this checkout's engines"
+run = '''sh -eu -c '
+unset AGENT_EE_KICAD_ROUTE_ENGINE KICAD_ROUTE_ENGINE_BIN
+export AGENT_EE_KICAD_ROUTE_CHECKOUT="$PWD/crates/kicad-route"
+export AGENT_EE_RUST_PLANNER="$PWD/build/placement-engine/agent-ee-placement"
+exec mise run test:strict -- --jobs=1 test_studio test_studio_intent test_studio_native test_studio_outputs test_studio_render test_bundled_router test_package_release
+' sh'''
+
 [tasks."test:router"]
 description = "Run the integrated Rust router's own tests against its locked dependencies"
 run = """sh -eu -c '

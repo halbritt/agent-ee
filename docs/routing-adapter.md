@@ -1,12 +1,10 @@
 # kicad-route routing adapter (AGENTEE-93)
 
-kicad-route is the routing stage of the [generator](generator-roadmap.md)
-(decision 3). agent-ee does not route. The adapter runs one kicad-route
-attempt as a coordinator step in the networkless sandbox, with the kicad-route
-checkout and its state directory mounted read-only. It retains what the attempt
-produced and decides whether the attempt's board may become a proposal. It
-never decides whether the board is acceptable: that comes only from agent-ee's
-own fresh checks on the captured proposal.
+The [generator](generator-roadmap.md) routes with the bundled kicad-route
+engine. The adapter runs a routing attempt in a sandbox without network
+access. The engine, bridge and any external router state are read-only.
+The adapter keeps the results and decides whether the output can become
+a proposal. Agent-ee checks the resulting KiCad board independently.
 
 The adapter has two halves:
 
