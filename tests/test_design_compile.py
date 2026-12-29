@@ -1762,7 +1762,7 @@ class DeclaredCurrentTests(unittest.TestCase):
                          json.loads(after["project/owned.kicad_pro"])["net_settings"]["classes"][0])
 
     def check_native_router_widths(self, checkout, inputs):
-        """Read the actual request the KiCad bridge sends to the Rust engine."""
+        """Route both nets with the same bridge and engine shipped to Studio users."""
         from agent_ee.executor import execute
         from tests.test_kicad_route_native import PAIR_BOARD
 
@@ -1777,13 +1777,19 @@ class DeclaredCurrentTests(unittest.TestCase):
             "export", "/candidate/project/owned.kicad_pcb", "/work/request.json"],
             extra_ro=[(str(checkout), "/opt/kicad-route")])
         self.assertEqual(result["exit_code"], 0, (export / "console.log").read_text())
-        settings = json.loads((export / "request.json").read_text())["board_design_settings"]
-        widths = {item["name"]: item["track_width_nm"] for item in settings["netclasses"]}
-        self.assertEqual(settings["netclass_assignments"]["/SIGNAL"], ["CURRENT_SIGNAL"])
-        self.assertEqual(settings["netclass_assignments"]["GND"], ["Default"])
-        self.assertEqual(widths["CURRENT_SIGNAL"], 288_000)
-        self.assertEqual(widths["Default"], 200_000)
-        self.assertEqual(settings["default_track_width_nm"], widths["Default"])
+        request = json.loads((export / "request.json").read_text())
+        nets = {net["id"]: net["name"] for net in request["nets"]}
+        # KiCad can include Default among the classes supplying inherited fields.
+        # Test the actual trace widths chosen after resolving those classes.
+        routed = self.root / "route"
+        result = execute(export, routed, [
+            "/opt/kicad-route/rust-engine/target/release/kicad-route-engine",
+            "--threads", "1", "/candidate/request.json", "/work/plan.json"],
+            extra_ro=[(str(checkout), "/opt/kicad-route")])
+        self.assertEqual(result["exit_code"], 0, (routed / "console.log").read_text())
+        plan = json.loads((routed / "plan.json").read_text())
+        actual = {(nets[track["net"]], track["width_nm"]) for track in plan["added_tracks"]}
+        self.assertEqual(actual, {("/SIGNAL", 288_000), ("GND", 200_000)})
 
     def test_router_resolves_the_declared_width_and_leaves_other_nets_on_default(self):
         import subprocess
