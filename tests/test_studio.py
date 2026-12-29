@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from agent_ee import cli, harnesses, native_run, studio, studio_http, studio_job
@@ -287,6 +288,28 @@ class StudioCase(unittest.TestCase):
         self.assertTrue(result['output']['intent']['requirements'][0]['unresolved'])
         self.assertCountEqual([item['file'] for item in result['output']['files']],
                               ['kicad-project.zip', 'design.json', 'requirements.txt', 'intent.json'])
+
+    def test_all_files_contains_only_the_approved_studio_downloads(self):
+        folder = self.root / 'downloads'
+        folder.mkdir()
+        (self.root / 'design.json').write_text('{"assembly":"hand"}')
+        (self.root / 'build.log').write_text('test internal trace')
+        (folder / 'scratch.txt').write_text('not a download')
+        names = ['kicad-project.zip', 'manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv', 'board.glb']
+        files = []
+        for name in names:
+            data = (name + ' checked').encode()
+            (folder / name).write_bytes(data)
+            files.append(dict(file=name, bytes=len(data), group='fabrication'))
+        with patch('agent_ee.studio_outputs.collect_outputs', return_value=dict(files=files, views={'model':'board.glb'})):
+            output = studio_job._artifacts(self.root, self.root / 'build', True)
+        first = output['files'][0]
+        self.assertEqual(first['file'], 'all-files.zip')
+        self.assertEqual(first['sha256'], digest(folder / first['file']))
+        with zipfile.ZipFile(folder / first['file']) as archive:
+            self.assertCountEqual(archive.namelist(), [*names, 'design.json'])
+            for name in archive.namelist():
+                self.assertEqual(archive.read(name), (folder / name).read_bytes())
 
     def test_selected_subscription_and_standalone_executable(self):
         with patch.dict(os.environ, {'CODEX_HOME': str(self.root)}, clear=True), patch.object(Path, 'home', return_value=self.root):

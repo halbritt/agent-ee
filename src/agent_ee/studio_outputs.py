@@ -22,9 +22,9 @@ _ASSEMBLY = {'hand': 'Hand assembly. Choose parts with the specified values and 
 _PHYSICAL = 'Supplier preview, mechanical fit, assembly inspection and bench tests remain open.'
 
 
-def _archive(target, root, files):
+def _archive(target, root, files, *, include=()):
     """Preserve KiCad's relative library references and the fabrication manifest layout."""
-    members = []
+    members = list(include)
     for name in sorted(files):
         if '\\' in name or ':' in name or any(ord(c) < 32 for c in name):
             raise ValueError(f'Unsafe ZIP path {name!r}')
@@ -35,7 +35,7 @@ def _archive(target, root, files):
     fab_export.write_zip(target, members)
 
 
-def _project(candidate, scope, files, out):
+def _project(candidate, scope, files, out, scratch, *, accepted):
     board = scope['board']
     project = str(Path(board).with_suffix('.kicad_pro'))
     for name, suffix in ((board, '.kicad_pcb'), (project, '.kicad_pro'), (scope['schematic'], '.kicad_sch')):
@@ -43,7 +43,30 @@ def _project(candidate, scope, files, out):
             raise ValueError(f'Missing native KiCad file {name}')
     selected = [name for name in files if name.lower().endswith(_PROJECT)
                 or Path(name).name in ('fp-lib-table', 'sym-lib-table')]
-    _archive(out / 'kicad-project.zip', candidate, selected)
+    # The library tables use paths relative to the project. Keep these
+    # instructions with the archive when it leaves the Studio workspace.
+    note = scratch / 'OPEN-ME.txt'
+    instructions = [
+        'KiCad project' if accepted else 'DRAFT PROJECT — for diagnosis only. Do not manufacture.',
+        '',
+        f'Extract the whole archive into a new folder, then open {project} in KiCad 10.',
+        'Keep the library folders and files beside the project. Do not move the board by itself.',
+    ]
+    if any(name.startswith('lib3d/') for name in selected):
+        instructions.append('Set KICAD10_3DMODEL_DIR to the full path of the extracted lib3d folder before starting KiCad.')
+    instructions += [
+        'See checks.txt in the Studio downloads for the inspection results and outstanding physical checks.',
+        'Recheck the project and regenerate the manufacturing files after any edit.',
+        '',
+        'Library sources',
+        'This project uses a selection of the locally installed symbols, footprints and models.',
+        'Official KiCad libraries © KiCad library contributors. License CC BY-SA 4.0 with the KiCad exception.',
+        'https://www.kicad.org/libraries/license/',
+        'https://creativecommons.org/licenses/by-sa/4.0/',
+        'Custom libraries and other supplier data retain their own terms.',
+    ]
+    note.write_text('\n'.join(instructions) + '\n', encoding='utf-8')
+    _archive(out / 'kicad-project.zip', candidate, selected, include=[(note.name, note)])
 
 
 def _manufacturing(run, report, stage, scope, files, rows, out):
@@ -397,13 +420,13 @@ def _collect(run, scratch, out, *, allow_fabrication):
     stage = stages[-1]
     scope = retained_run.scope(run, report).document
     files = input_inventory(stage.candidate, checkpoint=native_run.checkpoint)
-    _project(stage.candidate, scope, files, out)
+    accepted = allow_fabrication is True and report['accepted'] is True and report['status'] == 'accepted'
+    _project(stage.candidate, scope, files, out, scratch, accepted=accepted)
     diagnostics = []
     if stage.name == 'artwork':
         rows, limitations, response = _rejected_reports(run, report, stage, files, scope, scratch, out, diagnostics)
     else:
         rows, limitations, response = _native_reports(stage, files, scope, out)
-    accepted = allow_fabrication is True and report['accepted'] is True and report['status'] == 'accepted'
     released = []
     assembly = 'hand' if plan.get('assembly') == 'hand' else 'jlcpcb'
     if accepted:

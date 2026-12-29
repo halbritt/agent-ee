@@ -90,10 +90,15 @@ class StudioOutputTests(unittest.TestCase):
         self.assertEqual({c['state'] for c in job['checks']}, {'unknown'})
         with zipfile.ZipFile(self.out / 'kicad-project.zip') as archive:
             self.assertEqual(set(archive.namelist()), {
+                'OPEN-ME.txt',
                 'project/rc_filter.kicad_pcb', 'project/rc_filter.kicad_pro', 'project/rc_filter.kicad_sch',
                 'project/rc_filter.kicad_dru', 'project/3dmodels/R.3dshapes/model.step', 'Device.kicad_sym',
                 'Resistors.pretty/R.kicad_mod', 'project/fp-lib-table', 'project/sym-lib-table'})
             self.assertEqual(archive.read(SCOPE['board']), (self.candidate / SCOPE['board']).read_bytes())
+            note = archive.read('OPEN-ME.txt').decode()
+            self.assertIn('project/rc_filter.kicad_pro', note)
+            self.assertIn('DRAFT PROJECT', note)
+            self.assertIn('https://www.kicad.org/libraries/license/', note)
         for entry in job['files']:
             self.assertEqual(entry['bytes'], (self.out / entry['file']).stat().st_size)
 

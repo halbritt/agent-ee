@@ -72,6 +72,8 @@ def verify_files(page, project):
                 assert all(not p.is_absolute() and '..' not in p.parts for p in paths)
                 if name == 'kicad-project.zip':
                     assert {'.kicad_pro', '.kicad_sch', '.kicad_pcb', '.step'} <= {p.suffix.lower() for p in paths}
+                    if 'OPEN-ME.txt' in package.namelist():
+                        assert 'project/rc_filter.kicad_pro' in package.read('OPEN-ME.txt').decode()
     required = {'kicad-project.zip', 'manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv',
                 'drc.json', 'erc.json', 'checks.txt', 'design.json', 'versions.txt', 'schematic.pdf',
                 'board.glb', 'nets.json', 'response.csv'}
@@ -79,6 +81,10 @@ def verify_files(page, project):
     assert data['board.glb'].startswith(b'glTF')
     assert data['schematic.pdf'].startswith(b'%PDF-')
     assert json.loads(data['drc.json'])['unconnected_items'] == []
+    if 'all-files.zip' in data:
+        with zipfile.ZipFile(io.BytesIO(data['all-files.zip'])) as all_files:
+            assert set(all_files.namelist()) == set(data) - {'all-files.zip'}
+            assert all(all_files.read(name) == data[name] for name in all_files.namelist())
     print(f'Checked all {len(files)} downloads against their saved hashes.', flush=True)
     return data
 
@@ -207,6 +213,7 @@ def exercise(app, output, existing):
         print('Inspecting', root, flush=True)
         data = inspect(page, project, output)
         if not existing:
+            assert 'all-files.zip' in data
             for key in ('commit', 'kicad_route'):
                 assert release[key] in data['versions.txt'].decode(), key
             page.locator('[data-tab="parts"]').click()

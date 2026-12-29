@@ -501,6 +501,8 @@ button.attention { color: #854a00; margin-top: 8px; font-size: .93rem; }
 .metrics:first-child { margin-top: 0; }
 .archives { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .archives a { color: var(--accent); padding: 9px 12px; }
+.archives a[download="all-files.zip"] { background: var(--accent); color: white; border-color: var(--accent); }
+.archives a[download="all-files.zip"]:hover { background: #075d50; }
 .brief { white-space: pre-wrap; }
 .check, .tool, .history a {
   display: grid;

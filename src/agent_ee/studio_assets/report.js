@@ -76,6 +76,9 @@ function overview(job, output, files, checks) {
     const actions = element('div', '', 'archives');
     actions.append(...zips.map((file) => linkTo(file, true)));
     section.append(actions);
+    if (zips.some((f) => f.file === 'all-files.zip') && job.mode === 'prose') {
+      section.append(element('p', 'The All files archive includes your original brief. Share only the files your manufacturer needs.'));
+    }
   }
   if (metrics.length) section.append(metricList(metrics));
   const open = checks.filter((check) => check.state !== 'pass').length;

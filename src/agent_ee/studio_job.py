@@ -10,8 +10,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import time
+import zipfile
 
 from . import __version__, build_workflow, design_generate, native_run
 from .storage import digest, read_json, write_json
@@ -128,6 +130,20 @@ def _artifacts(root, run, accepted, intent=None):
         needed.update(('manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv'))
     if not needed <= files.keys() or not set(output['views'].values()) <= files.keys():
         raise ValueError('A required project, fabrication or preview file is missing.')
+    if accepted:
+        # Keep the same checked bytes and filenames as the individual links.
+        # ZIPs, PNGs and GLBs can be large. Copy in chunks without recompression.
+        target = folder / 'all-files.zip'
+        with zipfile.ZipFile(target, 'x') as archive:
+            for item in output['files']:
+                native_run.checkpoint()
+                info = zipfile.ZipInfo(item['file'])
+                info.file_size = item['bytes']
+                info.external_attr = 0o100644 << 16
+                with (folder / info.filename).open('rb') as src, archive.open(info, 'w') as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+        output['files'].insert(0, dict(file=target.name, bytes=target.stat().st_size, sha256=digest(target),
+                                       label='All files', group='project'))
     return output
 
 
