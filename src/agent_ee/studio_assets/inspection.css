@@ -51,8 +51,13 @@ svg { width: 100%; display: block; }
   header { font-size: .88em; flex-wrap: wrap; }
   .cover, .pair { grid-template-columns: 1fr; gap: 0; }
   table { font-size: .88em; }
-  th:first-child { width: 28%; }
-  th:nth-child(2) { width: 22%; }
+  tr { display: grid; grid-template-columns: 3fr 2fr; border-bottom: 1px solid #d6e1e3; }
+  th, td { border: 0; padding: .5em 0; }
+  th:first-child, th:nth-child(2) { width: auto; }
+  tr > :nth-child(2) { text-align: right; }
+  td:last-child { grid-column: 1 / -1; padding-top: 0; color: #365660; }
+  thead th:last-child { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  svg text { font-size: 20px; }
 }
 @page { size: A4; margin: 14mm; }
 @media print {

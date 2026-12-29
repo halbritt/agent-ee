@@ -23,8 +23,8 @@ def _transient(response):
         return ''
     samples = response['samples']
     start, stop = samples[0][0], samples[-1][0]
-    low = min(0, min(y for _, y in samples))
-    high = max(0, max(y for _, y in samples))
+    low = min(0, response['step_v'], min(y for _, y in samples))
+    high = max(0, response['step_v'], max(y for _, y in samples))
     if high == low:
         high = low + 1
     points = ' '.join(f'{85 + (x - start) / (stop - start) * 560:.2f},'
@@ -49,8 +49,11 @@ def _table(headings, entries, *, checks=False):
     body = []
     for label, value, detail in entries:
         style = f' class="{escape(value)}"' if checks else ''
+        text = escape(detail)
+        if not checks:
+            text = text.replace('_', '_<wbr>').replace(':', ':<wbr>')
         body.append(f'<tr><th scope="row">{escape(label)}</th><td{style}>{escape(value)}</td>'
-                    f'<td>{escape(detail)}</td></tr>')
+                    f'<td>{text}</td></tr>')
     return f'<table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
 
 
