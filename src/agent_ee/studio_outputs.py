@@ -257,6 +257,18 @@ def _summary(rows, facts, accepted):
             names.extend(row['summary'] for row in selected if row.get('summary') and
                          (row['execution'] != 'ok' or row['outcome'] == 'defect'))
         check(label, state, ' · '.join(dict.fromkeys(names)))
+
+    # A corrected CPL can pass the file checks while every placement still needs
+    # confirmation. Preserve the operator action and sides from the final package.
+    package = _final_check(rows, 'fab_package')
+    if package:
+        rotation = package['details'].get('artifacts', {}).get('rotation', {})
+        preview = rotation.get('preview_obligations')
+        if preview:
+            placements = ', '.join(f'{p["designator"]} ({p["side"]})' for p in preview['designators'])
+            check('Supplier placement preview', 'warning', f'Pending — {preview["action"]}. {placements}.')
+            warnings.append('Check component orientation and polarity in the supplier placement preview before ordering.')
+
     if facts:
         below = len(route['below_class'])
         status = 'warning' if below else 'pass' if route['tracks'] or route['vias'] else 'unknown'

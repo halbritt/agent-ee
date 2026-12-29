@@ -246,6 +246,34 @@ class StudioOutputTests(unittest.TestCase):
                 self.assertEqual(archive.read(path), (self.out / path).read_bytes())
         self.assertEqual((self.out / 'cpl.csv').read_text(), 'checked placement file')
 
+    def test_passing_package_shows_pending_supplier_placement_action_and_each_side(self):
+        stage, _, rows = self._package()
+        cpl = 'Designator,Mid X,Mid Y,Layer,Rotation\nU1,8,12,Top,90\nJ2,4,10,Bottom,180\n'
+        report = dict(designators=[dict(designator='U1', layer='Top'), dict(designator='J2', layer='Bottom')])
+        preview = fab_package.preview_obligations('PREVIEW_REQUIRED', 'a' * 64, report, cpl)
+        rows[0].update(execution='ok', outcome='pass', summary='Corrected CPL')
+        rows[0]['details']['artifacts']['rotation'] = dict(status='PREVIEW_REQUIRED', preview_obligations=preview)
+        checks, metrics, warnings = studio_outputs._summary(rows, None, True)
+        states = {row['label']: row['state'] for row in checks}
+        self.assertEqual(states['Fabrication files'], 'pass')
+        self.assertEqual(states['Supplier placement preview'], 'warning')
+        self.assertTrue(any('orientation and polarity' in message for message in warnings))
+        job = dict(checks=checks, metrics=metrics, warnings=warnings, assembly='jlcpcb', physical_obligations=[])
+        text = studio_outputs._report(job, stage, self.report, rows, [], None, {})
+        detail = next(row['detail'] for row in checks if row['label'] == 'Supplier placement preview')
+        self.assertIn(fab_package.PREVIEW_ACTION, detail)
+        self.assertIn('J2 (Bottom), U1 (Top)', detail)
+        self.assertIn(detail, text)
+
+    def test_no_supplier_preview_without_an_operator_obligation(self):
+        for rotation in (dict(status='not_declared'), dict(status='ok', preview_obligations=None)):
+            with self.subTest(rotation=rotation):
+                package = dict(kind='fab_package', execution='ok', outcome='pass',
+                               details=dict(artifacts=dict(rotation=rotation)))
+                checks, _, warnings = studio_outputs._summary([package], None, True)
+                self.assertNotIn('Supplier placement preview', [row['label'] for row in checks])
+                self.assertEqual(warnings, [])
+
     def test_unrelated_board_or_pending_qualification_never_produces_manufacturing_files(self):
         stage, files, checks = self._package()
         files[SCOPE['board']] = '0' * 64
