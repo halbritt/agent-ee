@@ -179,6 +179,10 @@ def inspect(path, groups):
                   missing_models=[fp['reference'] for fp in models['footprints'] if fp['status'] != 'resolved'])
     try:
         result['net_map'] = _net_map(board, outline, pcbnew)
+        result['net_map']['placements'] = [
+            dict(ref=fp.GetReference(), at=_pos(fp.GetPosition()), back=fp.IsFlipped(),
+                 angle=fp.GetOrientationDegrees()) for fp in footprints
+        ]
     except (ValueError, RuntimeError, TypeError, AttributeError, ArithmeticError) as exc:
         result['net_map_error'] = str(exc)
     geometry_probe.verify_unchanged(path, before, 'Studio inspection')

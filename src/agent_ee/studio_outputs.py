@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import fab_export, fab_package, native_run, retained_run, studio_render
+from . import fab_export, fab_package, native_run, retained_run, studio_assembly, studio_render
 from .requirement_map import input_inventory
 from .retained_run import retained_path
 from .stage_receipts import tree_identity
@@ -425,6 +425,14 @@ def _collect(run, scratch, out, *, allow_fabrication):
         job['models'] = dict(total=counts['footprints'], present=counts['footprints_fully_resolved'])
         if facts['missing_models']:
             job['warnings'].append('Some 3D models could not be resolved. See checks.txt for details.')
+    if accepted and assembly == 'hand' and facts and 'nets' in views:
+        try:
+            board = read_json(out / views['nets'])
+            guide = studio_assembly.guide(board, released, Path(scope['board']).stem, facts.get('thickness_mm'))
+        except (ValueError, KeyError, TypeError) as error:
+            job['warnings'].append(f'Hand assembly guide unavailable. {error}')
+        else:
+            (out / 'assembly.html').write_text(guide, encoding='utf-8')
     (out / 'checks.txt').write_text(_report(job, stage, report, rows, limitations, facts, versions), encoding='utf-8')
 
     def include(name, label, group):
@@ -439,6 +447,8 @@ def _collect(run, scratch, out, *, allow_fabrication):
         include('gerbers.zip', 'Gerbers and drills', 'fabrication')
         include('bom.csv', 'Bill of materials', 'fabrication')
         include('cpl.csv', 'Component positions', 'fabrication')
+        if (out / 'assembly.html').is_file():
+            include('assembly.html', 'Hand assembly guide', 'inspection')
     if (out / 'schematic.pdf').is_file():
         include('schematic.pdf', 'Full schematic', 'inspection')
     for key, name in views.items():

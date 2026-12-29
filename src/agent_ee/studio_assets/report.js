@@ -372,7 +372,7 @@ function simulation(response) {
   $('signal').append(element('p', 'Unloaded simulation. Check real source impedance, load, tolerances and temperature on hardware.'));
 }
 
-function partsList(bom) {
+function partsList(bom, files) {
   if (!bom.length) return;
   const fields = {
     references: 'References', quantity: 'Qty', value: 'Value', footprint: 'Footprint',
@@ -413,7 +413,13 @@ function partsList(bom) {
     empty.hidden = rows.some((item) => !item.row.hidden);
   };
   scroll.append(table);
-  $('parts').replaceChildren(search, scroll, empty);
+  const guide = files.find(item => item.file === 'assembly.html');
+  const controls = element('div', '', 'parts-tools');
+  controls.append(search);
+  if (guide) controls.append(linkTo(guide, true));
+  const hint = element('p', (hasNets() ? 'Select a reference to locate its pads. ' : '') +
+    'For parts without a silkscreen label, check F.Fab or B.Fab in KiCad.');
+  $('parts').replaceChildren(controls, hint, scroll, empty);
 }
 
 function inputs(job, starter) {
@@ -493,6 +499,6 @@ export function renderReport(job, starter, fresh) {
   tab('files').textContent = files.length ? 'Files (' + files.length + ')' : 'Files';
   overview(job, output, files, checks);
   checkList(checks, files, output.erc_coordinates, output.physical_obligations);
-  partsList(bom);
+  partsList(bom, files);
   fileList(files);
 }

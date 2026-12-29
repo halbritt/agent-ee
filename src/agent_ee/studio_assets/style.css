@@ -533,6 +533,8 @@ table { width: 100%; text-align: left; font-size: .92rem; border-collapse: colla
 th, td { padding: 10px; min-width: 66px; max-width: 300px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 th { background: #f1f6f5; }
 #parts input { max-width: 380px; }
+.parts-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.parts-tools + p { font-size: .9rem; margin-top: 12px; }
 #files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px; }
 .downloads h2 { margin-bottom: 10px; font-size: 1rem; }
 .file { display: grid; text-align: left; grid-template-columns: 1fr auto auto; width: 100%; padding: 10px; gap: 1px 10px; line-height: 1.4; }

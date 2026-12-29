@@ -145,6 +145,7 @@ class StudioRenderTests(unittest.TestCase):
         net_map = read_json(self.out / views['nets'])
         self.assertCountEqual(net_map['layers'], ['F.Cu', 'B.Cu'])
         self.assertTrue(net_map['outlines'])
+        self.assertEqual({p['ref'] for p in net_map['placements']}, {'J1', 'R1', 'C1'})
         self.assertAlmostEqual(sum(n['length_mm'] for n in net_map['nets']), route['length_mm'])
         self.assertEqual(sum(len(n['tracks']) for n in net_map['nets']), 5)
         self.assertEqual(sum(len(n['vias']) for n in net_map['nets']), 1)

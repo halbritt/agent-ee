@@ -92,6 +92,7 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `manufacturing.zip` | Collect the fabrication files and manifest for a checked build. |
 | `gerbers.zip` | Inspect the actual copper, mask, silkscreen, outline and drills in a Gerber viewer. |
 | `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |
+| `assembly.html` | For hand assembly, choose **Parts → Hand assembly guide**. Open the downloaded file offline or print it. Each row maps one component to the front view, even for parts mounted on the bottom. |
 
 ### Before ordering
 

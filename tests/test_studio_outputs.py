@@ -9,12 +9,43 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_ee import fab_package, retained_run, studio_outputs, studio_render
+from agent_ee import fab_package, retained_run, studio_assembly, studio_outputs, studio_render
 from agent_ee.requirement_map import input_inventory
 from agent_ee.storage import digest, read_json, write_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'fixtures/rc/control'
 SCOPE = dict(board='project/rc_filter.kicad_pcb', schematic='project/rc_filter.kicad_sch')
+
+
+class AssemblyGuideTests(unittest.TestCase):
+    def setUp(self):
+        self.board = dict(origin=[100, 75], width_mm=30, height_mm=20,
+                          outlines=[[[100, 75], [130, 75], [130, 95], [100, 95]]],
+                          placements=[dict(ref='J1', at=[103, 82], back=False, angle=90),
+                                      dict(ref='J2', at=[125, 84], back=True, angle=-90)],
+                          nets=[dict(name='VIN&<test>', pads=[
+                              dict(ref='J1', at=[103, 82], number='1'),
+                              dict(ref='J1', at=[103, 85], number='10'),
+                              dict(ref='J1', at=[103, 83], number='2')])])
+        self.bom = [dict(references='J1,J2', value='<script>alert(0)</script>', quantity=2, footprint='Header')]
+
+    def test_prints_each_placement_in_board_coordinates_and_escapes_source_text(self):
+        html = studio_assembly.guide(self.board, self.bom, 'R&D', 1.2)
+        self.assertIn('R&amp;D', html)
+        self.assertNotIn('<script>', html)
+        self.assertIn('1.2 mm nominal thickness', html)
+        self.assertIn('Top</b> · 3.000 mm right · 7.000 mm down · 90°', html)
+        self.assertIn('Bottom</b> · 25.000 mm right · 9.000 mm down · -90°', html)
+        self.assertEqual(html.count('<article>'), 2)
+        self.assertIn('2 → VIN&amp;&lt;test&gt; · 10 →', html)
+        self.assertEqual(html.count('<use href="#board"/>'), 2)
+
+    def test_no_guide_for_an_ambiguous_or_missing_location(self):
+        for locations in (self.board['placements'][:1], self.board['placements'] * 2):
+            with self.assertRaisesRegex(ValueError, 'one board location'):
+                studio_assembly.guide(dict(self.board, placements=locations), self.bom, 'demo', None)
+        with self.assertRaisesRegex(ValueError, 'quantity'):
+            studio_assembly.guide(self.board, [dict(self.bom[0], quantity=3)], 'demo', None)
 
 
 class StudioOutputTests(unittest.TestCase):

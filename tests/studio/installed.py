@@ -207,6 +207,17 @@ def exercise(app, output, existing):
         if not existing:
             for key in ('commit', 'kicad_route'):
                 assert release[key] in data['versions.txt'].decode(), key
+            page.locator('[data-tab="parts"]').click()
+            assert download(page, page.locator('#parts a[download="assembly.html"]')) == data['assembly.html']
+            guide = browser.new_page(viewport={'width': 930, 'height': 1040})
+            guide.set_content(data['assembly.html'].decode())
+            expect(guide.locator('article')).to_have_count(4)
+            expect(guide.locator('main')).to_contain_text('R1 · 10k')
+            assert all(guide.locator('use').evaluate_all('items => items.map(item => item.getBBox().width > 0)'))
+            guide.locator('input').first.check()
+            guide.screenshot(path=output / 'assembly.png', full_page=True)
+            guide.pdf(path=output / 'assembly.pdf', format='A4')
+            guide.close()
         page.reload()
         page.locator('#media[data-ready=true]').wait_for()
         page.locator('#edit').click()
