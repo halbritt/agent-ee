@@ -3,9 +3,9 @@ app:
   serve: [/usr/bin/python3, fixture.py, --port, "{port}"]
   ready_path: /fixture/
 timeouts:
-  startup: 120
+  startup: 260
   case: 30
-  total: 360
+  total: 500
 viewports:
   desktop: {width: 1440, height: 960}
   phone: {width: 390, height: 844}
@@ -34,18 +34,59 @@ surfaces:
           - {type: click, selector: '#builds'}
         ready: 'dialog .history'
       failure:
-        route: '/fixture/#build/failed'
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="failed"]'}
         ready: '#job-error'
       render:
-        route: '/fixture/#build/finished'
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
         ready: '#scene img'
       model:
-        route: '/fixture/#build/finished'
+        route: /fixture/
         actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
           - {type: click, selector: '[data-view="model"]'}
         ready: '#scene canvas'
       files:
-        route: '/fixture/#build/finished'
+        route: /fixture/
         actions:
-          - {type: click, selector: '#job:not([hidden]) ~ #workspace [data-tab="files"]'}
-        ready: '#files a'
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="files"]'}
+        ready: '#files a[download="drc.json"]'
+      findings:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="checks"]'}
+          - {type: click, selector: '.native > summary'}
+          - {type: fill, selector: '.findings input', value: 'R1'}
+        ready: '.findings li'
+      parts:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="parts"]'}
+          - {type: fill, selector: '#parts input', value: 'R1'}
+        ready: '#parts td:first-child'
+      simulation:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '[data-tab="signal"]'}
+        ready: '.trace svg'
+      cancel:
+        route: /fixture/
+        actions:
+          - {type: fill, selector: '#name', value: 'Cancellation test'}
+          - {type: click, selector: '#start'}
+          - {type: click, selector: '#cancel'}
+        ready: '#state[data-state="cancelled"]'

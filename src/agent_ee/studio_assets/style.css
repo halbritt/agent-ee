@@ -40,6 +40,7 @@ button, a {
   transition: background .16s, border-color .16s, color .16s;
 }
 button:disabled { opacity: .55; cursor: not-allowed; }
+a[aria-busy=true] { opacity: .65; cursor: wait; }
 button:enabled:hover, a:hover { background: #edf3f1; color: #005c4d; }
 .border { border-color: #c7d4d2; }
 button.primary {
@@ -320,6 +321,16 @@ button.attention { color: #854a00; margin-top: 8px; font-size: .93rem; }
 .check:first-child { padding-top: 0; }
 .check p, .history small { grid-column: 1 / -1; }
 .check p { white-space: pre-wrap; }
+.native { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.native summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; }
+.native p { margin: 5px 0; }
+.native ol { padding: 0; }
+.native input { margin: 12px 0 4px; max-width: 420px; }
+.native .check { padding: 15px 0; }
+.native .check small { grid-column: 1 / -1; color: var(--muted); }
+.native .check p { margin: 0; }
+.native details, .native button, .native a { margin-top: 12px; }
+.native .state { text-transform: capitalize; }
 .table-scroll { margin-top: 14px; overflow: auto; }
 table { width: 100%; text-align: left; font-size: .92rem; border-collapse: collapse; }
 th, td { padding: 10px; min-width: 66px; max-width: 300px; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }

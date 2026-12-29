@@ -101,7 +101,101 @@ function overview(job, output, files, checks) {
   }
 }
 
-function checkList(checks) {
+function nativeFindings(kind, raw, coordinates) {
+  const erc = kind === 'erc';
+  const groups = erc
+    ? raw.sheets.map((sheet) => ['Sheet ' + sheet.path, sheet.violations])
+    : [['Board rules', raw.violations], ['Open connections', raw.unconnected_items],
+       ['Schematic parity', raw.schematic_parity]];
+  const scale = erc ? (coordinates?.status === 'trusted' ? coordinates.scale : null) : 1;
+  const located = raw.coordinate_units === 'mm' && Number.isFinite(scale) && scale > 0;
+  const findings = groups.flatMap(([group, rows]) => rows.map((row) => {
+    const items = (row.items || []).map((item) => {
+      const pos = item.pos;
+      let detail = item.description || item.uuid || 'Unnamed item';
+      if (located && Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) {
+        const mm = (v) => Number((v * scale).toFixed(6));
+        detail += ' · X ' + mm(pos.x) + ' mm, Y ' + mm(pos.y) + ' mm';
+      }
+      return detail;
+    });
+    const text = [group, row.severity, row.type, row.description, ...items].join(' ').toLowerCase();
+    return { group, row, items, text };
+  }));
+  const section = element('div', '', 'findings');
+  section.append(element('p', 'KiCad ' + (raw.kicad_version || '') + ' · ' + findings.length +
+    (findings.length === 1 ? ' finding' : ' findings') + ', including any waivers.'));
+  if (!located && findings.length) {
+    section.append(element('p', 'Item positions unavailable. ' +
+      (coordinates?.reason || 'The coordinate scale could not be verified.'), 'warning'));
+  }
+  if (coordinates?.limitation) section.append(element('p', coordinates.limitation, 'warning'));
+  if (findings.length) {
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = 'Filter by reference, rule or severity';
+    search.setAttribute('aria-label', 'Filter ' + kind.toUpperCase() + ' findings');
+    const list = element('ol', '');
+    const more = element('button', 'Show more findings', 'border');
+    const count = element('p', '');
+    count.setAttribute('role', 'status');
+    let matches = findings;
+    function showNext() {
+      const offset = list.childElementCount;
+      for (const { group, row, items } of matches.slice(offset, offset + 40)) {
+        const line = element('li', '', 'check');
+        const severity = element('span', row.severity || 'Unknown', 'state');
+        severity.dataset.state = row.severity === 'error' ? 'fail' : 'warning';
+        line.append(element('strong', row.description || row.type), severity,
+          element('small', group + (row.type ? ' · ' + row.type : '')));
+        for (const item of items) line.append(element('p', item));
+        list.append(line);
+      }
+      count.textContent = 'Showing ' + list.childElementCount + ' of ' + matches.length;
+      more.hidden = list.childElementCount === matches.length;
+    }
+    search.oninput = () => {
+      const query = search.value.toLowerCase().trim();
+      matches = findings.filter((item) => item.text.includes(query));
+      list.replaceChildren();
+      showNext();
+    };
+    more.onclick = showNext;
+    section.append(search, count, list, more);
+    showNext();
+  }
+  if (raw.ignored_checks?.length) {
+    const omitted = element('details', '');
+    omitted.append(element('summary', 'Ignored by KiCad (' + raw.ignored_checks.length + ')'));
+    for (const rule of raw.ignored_checks) omitted.append(element('p', rule.description || rule.key));
+    section.append(omitted);
+  }
+  return section;
+}
+
+function nativeReport(file, kind, coordinates) {
+  const details = element('details', '', 'native');
+  const body = element('div', '');
+  const title = kind === 'erc' ? 'Schematic findings (ERC)' : 'Board findings (DRC)';
+  details.append(element('summary', title), body);
+  details.ontoggle = async () => {
+    if (!details.open || details.dataset.loaded) return;
+    details.dataset.loaded = 'true';
+    body.textContent = 'Reading ' + file.file + '…';
+    try {
+      const response = await fetch(localURL(file), { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      if (!response.ok) throw new Error();
+      body.replaceChildren(nativeFindings(kind, await response.json(), coordinates), linkTo(file, true));
+    } catch {
+      delete details.dataset.loaded;
+      body.replaceChildren(element('p', 'Could not read ' + file.file +
+        '. Reopen this section to retry or rebuild the board to update the report.', 'error'));
+    }
+  };
+  return details;
+}
+
+function checkList(checks, files, coordinates) {
   const labels = { pass: 'Passed', fail: 'Failed', warning: 'Warning', unknown: 'Unknown' };
   $('checks').replaceChildren();
   for (const check of checks) {
@@ -113,6 +207,12 @@ function checkList(checks) {
     $('checks').append(row);
   }
   if (!checks.length) $('checks').append(element('p', 'No checks have been reported.'));
+  for (const kind of ['erc', 'drc']) {
+    const file = files.find((item) => item.file === kind + '.json');
+    if (localURL(file)) $('checks').append(nativeReport(file, kind, kind === 'erc' ? coordinates : null));
+  }
+  const report = files.find((item) => item.file === 'checks.txt');
+  if (report) $('checks').append(linkTo(report));
 }
 
 function fileList(files) {
@@ -246,7 +346,7 @@ export function renderReport(job, starter, fresh) {
   tab('parts').hidden = !showParts;
   tab('files').textContent = files.length ? 'Files (' + files.length + ')' : 'Files';
   overview(job, output, files, checks);
-  checkList(checks);
+  checkList(checks, files, output.erc_coordinates);
   partsList(bom);
   fileList(files);
 }
