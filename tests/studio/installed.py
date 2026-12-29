@@ -45,11 +45,13 @@ def launch(app, output, existing):
                     raise
 
 
-def download(page, locator):
+def download(page, locator, *, filename=None):
+    expected = filename or locator.get_attribute('download')
+    assert expected, 'Provide the expected name for an action that generates a file'
     with page.expect_download() as pending:
         locator.click()
     result = pending.value
-    assert result.suggested_filename == locator.get_attribute('download')
+    assert result.suggested_filename == expected, (result.suggested_filename, expected)
     return result.path().read_bytes()
 
 
@@ -113,7 +115,7 @@ def inspect(page, project, output):
     page.locator('#scene canvas').wait_for()
     page.locator('#viewport').press('ArrowRight')
     page.locator('#viewport').press('+')
-    picture = download(page, page.locator('#snapshot'))
+    picture = download(page, page.locator('#snapshot'), filename='board-view.png')
     assert picture.startswith(b'\x89PNG')
     (output / 'snapshot.png').write_bytes(picture)
     shot('model')
