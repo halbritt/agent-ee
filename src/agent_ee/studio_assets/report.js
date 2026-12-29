@@ -1,0 +1,252 @@
+const $ = (id) => document.getElementById(id);
+const tabs = document.querySelectorAll('[data-tab]');
+const tab = (name) => document.querySelector('[data-tab="' + name + '"]');
+
+export function localURL(file) {
+  if (!file?.url) return null;
+  try {
+    const url = new URL(file.url, location.href);
+    if (url.origin === location.origin && url.protocol === location.protocol) return url.href;
+  } catch {
+    // A partial build can have an unavailable artifact.
+  }
+  return null;
+}
+
+function element(tag, text, className) {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (className) e.className = className;
+  return e;
+}
+
+function select(name) {
+  for (const button of tabs) {
+    const active = button.dataset.tab === name;
+    button.setAttribute('aria-pressed', String(active));
+    $(button.dataset.tab).hidden = !active;
+  }
+}
+
+for (const button of tabs) button.onclick = () => select(button.dataset.tab);
+
+function metricList(data) {
+  const list = element('dl', '', 'metrics');
+  for (const { label, value } of data) {
+    const group = document.createElement('div');
+    group.append(element('dt', label), element('dd', value));
+    list.append(group);
+  }
+  return list;
+}
+
+function linkTo(file, compact = false) {
+  const url = localURL(file);
+  if (!url) return element('span', file.label + ' unavailable', 'error');
+  const link = element('a', '', compact ? 'border' : 'file');
+  link.href = url;
+  link.download = file.file;
+  link.title = file.file;
+  link.append(element('strong', file.label));
+  if (!compact) {
+    link.append(element('small', file.file));
+    if (file.bytes != null) {
+      const bytes = file.bytes;
+      const size = bytes >= 1048576 ? (bytes/1048576).toFixed(1) + ' MiB'
+        : bytes > 1024 ? (bytes/1024).toFixed(1) + ' KiB' : bytes + ' B';
+      link.append(element('span', size));
+    }
+  }
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(icon.namespaceURI, 'use');
+  use.setAttribute('href', '#get');
+  icon.append(use);
+  icon.setAttribute('aria-hidden', 'true');
+  link.append(icon);
+  return link;
+}
+
+function overview(job, output, files, checks) {
+  const { models, metrics = [], warnings = [] } = output;
+  const section = $('summary');
+  section.replaceChildren();
+  const zips = files.filter((f) => f.file.toLowerCase().endsWith('.zip'));
+  if (zips.length) {
+    const actions = element('div', '', 'archives');
+    actions.append(...zips.map((file) => linkTo(file, true)));
+    section.append(actions);
+  }
+  if (metrics.length) section.append(metricList(metrics));
+  const open = checks.filter((check) => check.state !== 'pass').length;
+  if (open) {
+    const link = element('button', open + (open === 1 ? ' check needs review' : ' checks need review'), 'attention');
+    link.onclick = () => {
+      select('checks');
+      tab('checks').focus();
+    };
+    section.append(link);
+  }
+  if (models) {
+    const note = models.present + ' of ' + models.total + ' footprints have model files available.';
+    section.append(element('p', note, models.present < models.total ? 'warning' : ''));
+  }
+  for (const warning of warnings) section.append(element('p', warning, 'warning'));
+  if (job.state === 'complete') {
+    const assembly = output.assembly === 'hand' ? 'Designed for hand assembly. ' : '';
+    section.append(element('p', assembly + 'Review checks, parts, fit and manufacturer requirements before ordering.'));
+  } else if (job.state === 'failed' || job.state === 'cancelled') {
+    section.append(element('p', 'This build stopped early. Any available files are for diagnosis only.', 'notice'));
+  } else if (!section.childElementCount) {
+    section.append(element('p', 'The build is running locally. Results will appear here as they become available.'));
+  }
+}
+
+function checkList(checks) {
+  const labels = { pass: 'Passed', fail: 'Failed', warning: 'Warning', unknown: 'Unknown' };
+  $('checks').replaceChildren();
+  for (const check of checks) {
+    const row = element('div', '', 'check');
+    const state = element('span', labels[check.state] || 'Unknown', 'state');
+    state.dataset.state = check.state;
+    row.append(element('strong', check.label), state);
+    if (check.detail) row.append(element('p', check.detail));
+    $('checks').append(row);
+  }
+  if (!checks.length) $('checks').append(element('p', 'No checks have been reported.'));
+}
+
+function fileList(files) {
+  const labels = {
+    project: 'KiCad project', fabrication: 'Manufacturing',
+    inspection: 'Inspection', reports: 'Reports',
+  };
+  $('files').replaceChildren();
+  for (const key of new Set([...Object.keys(labels), ...files.map((file) => file.group)])) {
+    const group = files.filter((file) => file.group === key);
+    if (!group.length) continue;
+    const list = element('div', '', 'downloads');
+    list.append(element('h2', labels[key] || 'Other files'));
+    for (const file of group) list.append(linkTo(file));
+    $('files').append(list);
+  }
+  if (!files.length) $('files').append(element('p', 'No files are available for this build yet.'));
+}
+
+// Plot exported simulator samples without fitting an ideal curve to the data.
+function simulation(response) {
+  const { step_v, output_net, samples, measurements = [] } = response;
+  const times = samples.map(([t]) => t), volts = samples.map(([,v]) => v);
+  const end = Math.max(...times);
+  const lower = Math.min(0, ...volts), upper = Math.max(step_v, ...volts);
+  if (!(end > 0 && upper > lower)) return;
+  const x = (time) => 78 + 530 * time / end;
+  const y = (voltage) => 186 - 162 * (voltage - lower) / (upper - lower);
+  const digits = (value) => Number(value.toPrecision(4));
+  const marks = [0, .25, .5, .75, 1].map((f) => {
+    const time = f * end, v = lower + f * (upper - lower);
+    return `<path class="axis" d="M${x(time)} 24V186M78 ${y(v)}H608"/>
+      <text x="${x(time)}" y="213">${digits(time)} ms</text>
+      <text x="35" y="${y(v)+5}">${digits(v)} V</text>`;
+  });
+  const points = samples.map(([t, v]) => x(t).toFixed(2) + ',' + y(v).toFixed(2)).join(' ');
+  const probes = measurements.map((m) =>
+    `<circle cx="${x(m.at_ms)}" cy="${y(m.measured)}" r="5" fill="currentColor"/>`);
+  const chart = element('div', '', 'trace');
+  chart.innerHTML = `<svg role="img" viewBox="0 0 660 230" aria-label="Simulated voltage versus time">
+    ${marks.join('')}
+    <polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3"/>
+    ${probes.join('')}
+  </svg>`;
+  $('signal').replaceChildren(element('h2', 'ngspice step response'),
+    element('p', 'Input step ' + step_v + ' V · Output net ' + output_net), chart);
+  for (const m of measurements) {
+    const row = element('div', '', 'check');
+    row.append(element('strong', digits(m.measured) + ' V at ' + digits(m.at_ms) + ' ms'));
+    if (typeof m.within_limits === 'boolean') {
+      const status = element('span', m.within_limits ? 'Within limits' : 'Outside limits', 'state');
+      status.dataset.state = m.within_limits ? 'pass' : 'fail';
+      row.append(status);
+    }
+    const limits = [];
+    if (m.min != null) limits.push('min ' + m.min + ' V');
+    if (m.max != null) limits.push('max ' + m.max + ' V');
+    if (limits.length) row.append(element('p', limits.join(' · ')));
+    $('signal').append(row);
+  }
+  $('signal').append(element('p', 'Unloaded simulation. Check real source impedance, load, tolerances and temperature on hardware.'));
+}
+
+function partsList(bom) {
+  if (!bom.length) return;
+  const fields = {
+    references: 'References', quantity: 'Qty', value: 'Value', footprint: 'Footprint',
+    manufacturer: 'Manufacturer', part_number: 'Part number', supplier_code: 'Supplier code',
+  };
+  const columns = Object.keys(fields).filter((key) => bom.some((part) => part[key]));
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = 'Find a reference, value or footprint';
+  search.setAttribute('aria-label', 'Filter parts');
+  const scroll = element('div', '', 'table-scroll');
+  const table = document.createElement('table');
+  const heading = table.createTHead().insertRow();
+  for (const key of columns) heading.append(element('th', fields[key]));
+  const body = table.createTBody();
+  const empty = element('p', 'No parts match this filter.');
+  empty.hidden = true;
+  const rows = bom.map((part) => {
+    const row = body.insertRow();
+    const text = columns.map((key) => part[key] || '—');
+    for (const value of text) row.insertCell().textContent = value;
+    return { row, search: text.join(' ').toLowerCase() };
+  });
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    for (const item of rows) item.row.hidden = !item.search.includes(query);
+    empty.hidden = rows.some((item) => !item.row.hidden);
+  };
+  scroll.append(table);
+  $('parts').replaceChildren(search, scroll, empty);
+}
+
+function inputs(job, starter) {
+  $('inputs').replaceChildren(element('h2', job.mode === 'prose' ? 'Design brief' : starter.title));
+  if (job.mode === 'prose') {
+    $('inputs').append(element('p', job.requirements, 'brief'));
+    return;
+  }
+  const fields = starter.fields.map(({ id, label, unit, options }) => {
+    const value = job.values[id];
+    const option = options?.find((o) => String(o.value) === String(value));
+    return { label, value: option?.label || (value != null ? value + ' ' + (unit || '') : '—') };
+  });
+  $('inputs').append(metricList(fields));
+}
+
+let previous;
+export function renderReport(job, starter, fresh) {
+  $('results').hidden = false;
+  if (fresh) {
+    inputs(job, starter);
+    select('summary');
+  }
+  // Suppress duplicate DOM updates from the status poll during a build.
+  const key = JSON.stringify([job.state, job.output]);
+  if (!fresh && previous === key) return;
+  previous = key;
+  const output = job.output || {};
+  const { checks = [], files = [], bom = [] } = output;
+  const signal = output.response;
+  const showSignal = signal?.samples?.length > 1;
+  tab('signal').hidden = !showSignal;
+  if (showSignal) simulation(signal);
+  else if (!$('signal').hidden) select('summary');
+  const showParts = bom.length > 0;
+  if (!showParts && !$('parts').hidden) select('summary');
+  tab('parts').hidden = !showParts;
+  tab('files').textContent = files.length ? 'Files (' + files.length + ')' : 'Files';
+  overview(job, output, files, checks);
+  checkList(checks);
+  partsList(bom);
+  fileList(files);
+}

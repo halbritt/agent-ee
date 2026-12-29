@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Studio · agent-ee</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7.1M3 5v6h6m3-4v5l3 2"/></symbol>
+    <symbol id="board" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h4v4H7zM15 8h2m-2 4h2M7 16h10"/></symbol>
+    <symbol id="note" viewBox="0 0 24 24"><path d="m16 5 3 3m-15 8L17 3a2 2 0 0 1 3 3L7 19l-4 1zM12 20h9"/></symbol>
+    <symbol id="circuit" viewBox="0 0 24 24"><path d="M2 8h4l1-3 2 6 2-6 2 6 1-3h8m-5 0v6m-4 0h8m-8 3h8m-4 0v4"/></symbol>
+    <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h4"/></symbol>
+    <symbol id="get" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+    <symbol id="fit" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><rect x="8" y="9" width="8" height="6" rx="1"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m5 0L4 4m11 16h5v-5m-5 0 5 5M15 4h5v5m-5 0 5-5M9 20H4v-5m5 0-5 5"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4M4 4l5 5m11 6h-5v5m5 0-5-5M4 15h5v5m-5 0 5-5m11-6h-5V4m5 0-5 5"/></symbol>
+    <symbol id="laptop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  </svg>
+
+  <header class="mast">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="currentColor"/>
+        <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 12h6l5 6h7M29 9h-6l-4 4M7 23h5l5-5m-1 9h6l3-4"/>
+          <circle cx="27" cy="18" r="2"/><circle cx="9" cy="12" r="2" fill="currentColor"/>
+        </g>
+      </svg>
+      agent-ee <span>Studio</span>
+    </div>
+    <nav aria-label="Workspace">
+      <button id="tools" disabled><span class="dot"></span><span>Toolchain</span></button>
+      <button id="builds" disabled><svg aria-hidden="true"><use href="#clock"/></svg>Builds<span class="count" hidden></span></button>
+      <button id="new" class="border" disabled><svg aria-hidden="true"><use href="#plus"/></svg>New<span class="optional"> board</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="loading" role="status">
+      <span class="spinner"></span>
+      <p>Connecting to your local workspace…</p>
+      <button class="primary" hidden>Try again</button>
+    </div>
+    <aside id="editor" aria-label="Board design" hidden>
+      <form id="intent">
+        <div class="panel-title">
+          <h1 tabindex="-1">New board</h1>
+          <button type="button" id="defaults" class="quiet">
+            <svg aria-hidden="true"><use href="#reset"/></svg>Reset
+          </button>
+        </div>
+        <div class="switch" id="modes" role="group" aria-label="Design input">
+          <button type="button" data-mode="starter" aria-pressed="true"><svg aria-hidden="true"><use href="#board"/></svg>Starter</button>
+          <button type="button" data-mode="prose" aria-pressed="false"><svg aria-hidden="true"><use href="#note"/></svg>Describe</button>
+        </div>
+        <label class="field" for="name">Board name
+          <input name="name" id="name" required maxlength="80" autocomplete="off">
+        </label>
+        <div id="starter">
+          <h2></h2>
+          <p></p>
+          <div id="parameters"></div>
+        </div>
+        <div id="prose" hidden>
+          <label class="field" for="requirements">Design brief
+            <textarea id="requirements" rows="9" required disabled aria-describedby="bytes" placeholder="Describe power, signals, components, dimensions and placement constraints…"></textarea>
+          </label>
+          <div class="row">
+            <input type="file" id="import" accept=".md,.txt,text/plain,text/markdown" hidden>
+            <button id="choose" class="quiet" type="button"><svg aria-hidden="true"><use href="#file"/></svg>Open text file</button>
+            <output id="bytes" for="requirements"></output>
+          </div>
+          <p id="subscription"></p>
+          <button id="save-brief" type="button" class="quiet"><svg aria-hidden="true"><use href="#get"/></svg>Save brief</button>
+        </div>
+        <div class="submit">
+          <div id="blocking" class="notice" hidden></div>
+          <p id="form-error" role="alert" class="error" hidden></p>
+          <button class="primary wide" id="start">Build board<svg aria-hidden="true"><use href="#right"/></svg></button>
+          <p id="privacy"></p>
+        </div>
+      </form>
+    </aside>
+
+    <aside id="job" aria-label="Build progress" hidden>
+      <div class="job-summary">
+        <span class="state" id="state"></span>
+        <h1 tabindex="-1"></h1>
+        <p id="description"></p>
+      </div>
+      <div class="timeline">
+        <h2>Build stages</h2>
+        <ol id="stages"></ol>
+      </div>
+      <div id="job-actions">
+        <p id="job-error" role="alert" class="error" hidden></p>
+        <button id="cancel" class="border wide" hidden>Cancel build</button>
+        <button id="edit" class="border wide" hidden><svg aria-hidden="true"><use href="#note"/></svg>Edit as new board</button>
+      </div>
+    </aside>
+
+    <div id="workspace" hidden>
+      <section id="draft" aria-label="Intent preview" class="viewer" hidden>
+        <div class="toolbar">
+          <span class="eyebrow">Design preview</span>
+          <div class="switch" id="plans" role="group" aria-label="Preview mode">
+            <button data-plan="outline" aria-pressed="true"><svg aria-hidden="true"><use href="#layers"/></svg>Outline</button>
+            <button data-plan="circuit" aria-pressed="false"><svg aria-hidden="true"><use href="#circuit"/></svg>Circuit</button>
+          </div>
+        </div>
+        <div id="drawing"></div>
+        <div id="brief-guide" hidden>
+          <h2>What should the board do?</h2>
+          <p>Write one requirement per sentence. Include the power source, connections, physical limits and checks.</p>
+          <div id="example">
+            <h3>Example brief</h3>
+            <dl>
+              <div><dt>Function</dt><dd>Make a 3.3 V power indicator with a green LED and a series resistor for 2 mA nominal current.</dd></div>
+              <div><dt>Connections</dt><dd>Use a vertical two-pin header at 2.54 mm pitch for power and ground.</dd></div>
+              <div><dt>Layout</dt><dd>Use a 25 × 15 mm two-layer board. Place the header on the left edge and label the polarity.</dd></div>
+              <div><dt>Checks</dt><dd>Check the input polarity and measure the LED current after assembly.</dd></div>
+            </dl>
+            <button id="use-example" class="border"><svg aria-hidden="true"><use href="#note"/></svg>Use example</button>
+          </div>
+        </div>
+        <div id="legend"></div>
+      </section>
+
+      <section id="response" aria-label="RC low-pass estimate" hidden>
+        <div>
+          <div class="eyebrow"><svg aria-hidden="true"><use href="#pulse"/></svg>Ideal response</div>
+          <dl id="estimates">
+            <div><dt>Cutoff</dt><dd id="cutoff"></dd></div>
+            <div><dt>Time constant</dt><dd id="tau"></dd></div>
+          </dl>
+          <p>Assumes an ideal source and no load.</p>
+        </div>
+        <div id="chart"></div>
+      </section>
+
+      <section id="advice" aria-label="Build overview" hidden>
+        <h2>From intent to KiCad</h2>
+        <p>Start a build to generate a schematic, place and route the board, run checks and export fabrication files.</p>
+      </section>
+
+      <section id="media" class="viewer" aria-label="Saved board inspection" hidden>
+        <div class="toolbar">
+          <div id="views" class="switch" role="group" aria-label="Available views"></div>
+          <div class="actions">
+            <a id="download-view" download aria-label="Download this view" title="Download this view"><svg aria-hidden="true"><use href="#get"/></svg></a>
+            <button id="expand-view" aria-pressed="false" title="Expand view" aria-label="Expand view"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+          </div>
+        </div>
+        <div id="viewport" tabindex="0" role="group" aria-label="Saved view. Use plus or minus to zoom and F to fit.">
+          <div id="scene"></div>
+          <p role="status" id="media-status"></p>
+        </div>
+        <div class="media-footer">
+          <span id="guide"></span>
+          <div class="actions" role="group" aria-label="Zoom">
+            <button id="zoom-out" title="Zoom out (-)" aria-label="Zoom out"><svg aria-hidden="true"><use href="#minus"/></svg></button>
+            <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><svg aria-hidden="true"><use href="#plus"/></svg></button>
+            <button id="fit-view" title="Fit view (F)" aria-label="Fit view"><svg aria-hidden="true"><use href="#fit"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="results" aria-label="Build information" hidden>
+        <div class="tabs" role="group" aria-label="Build information">
+          <button aria-pressed="true" data-tab="summary">Overview</button>
+          <button aria-pressed="false" data-tab="checks">Checks</button>
+          <button aria-pressed="false" data-tab="signal" hidden>Signal</button>
+          <button aria-pressed="false" data-tab="parts" hidden>Parts</button>
+          <button aria-pressed="false" data-tab="files">Files</button>
+          <button aria-pressed="false" data-tab="inputs">Inputs</button>
+        </div>
+        <div class="report" id="summary"></div>
+        <div class="report" id="checks" hidden></div>
+        <div class="report" id="signal" hidden></div>
+        <div class="report" id="parts" hidden></div>
+        <div class="report" id="files" hidden></div>
+        <div class="report" id="inputs" hidden></div>
+      </section>
+    </div>
+  </main>
+  <p id="live" role="status" class="sr-only"></p>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="panel-title">
+      <h2 id="dialog-title"></h2>
+      <button aria-label="Close" id="dismiss"><svg aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <noscript>Enable JavaScript to use Studio, or run agent-ee from the command line.</noscript>
+</body>
+</html>
