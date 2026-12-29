@@ -99,11 +99,13 @@ def _build_versions(author):
     return '\n'.join(lines) + '\n'
 
 
-def _artifacts(root, run, accepted, intent=None):
+def _artifacts(root, run, accepted, intent=None, *, progress=None):
     from .studio_outputs import collect_outputs
 
     folder = root / 'downloads'
-    output = collect_outputs(run, folder, allow_fabrication=accepted)
+    output = collect_outputs(run, folder, allow_fabrication=accepted, progress=progress)
+    if progress:
+        progress('Preparing downloads')
     sources = [('design.json', 'Design statement', root / 'design.json')]
     if (root / 'versions.txt').is_file():
         sources.append(('versions.txt', 'Build tool versions', root / 'versions.txt'))
@@ -209,8 +211,8 @@ def build(root, inputs, *, author, on_inspect):
             except (ValueError, OSError, KeyError) as exc:
                 reason += f' Draft preview unavailable ({exc}).'
         raise ValueError(reason)
-    on_inspect()
-    return dict(output=_artifacts(root, run, True, intent))
+    on_inspect('Measuring the routed board')
+    return dict(output=_artifacts(root, run, True, intent, progress=on_inspect))
 
 
 def worker(root, request, author):
@@ -223,7 +225,8 @@ def worker(root, request, author):
                 native_run.using(deadline=time.monotonic() + DEADLINE_S):
             versions = _build_versions(author if request['mode'] == 'prose' else None)
             (root / 'versions.txt').write_text(versions, encoding='utf-8')
-            result = build(root, request, author=author, on_inspect=lambda: emit({'stage': 'inspect'}))
+            result = build(root, request, author=author,
+                           on_inspect=lambda detail: emit({'stage': 'inspect', 'detail': detail}))
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
@@ -255,6 +258,23 @@ def run_worker(root, inputs, author, cancel, on_event, tick):
     return result
 
 
+def _check_count(run, stage):
+    """Summarize progress only. The package stage still decides which checks passed."""
+    from .retained_run import retained_path
+
+    directory = stage.get('directory')
+    if not directory:
+        return ''
+    try:
+        checks = retained_path(run.resolve(), f'{directory}/review/checks')
+        count = sum(1 for p in checks.iterdir() if p.suffix == '.json' and not p.is_symlink() and p.is_file())
+    except (OSError, ValueError):
+        return ''
+    if not count:
+        return ''
+    return f'{count} check report{"s" if count != 1 else ""} recorded'
+
+
 def current_stage(root, mode):
     """Project existing build reports into one progress view, including generation retries."""
     attempt = 1
@@ -262,15 +282,19 @@ def current_stage(root, mode):
         folder = root / 'generation'
         report = folder / 'generate-report.json'
         if not report.exists():
-            return attempt, 'intent'
+            return attempt, 'intent', ''
         generation = read_json(report)
         attempt = len(generation['attempts']) or 1
         root = folder / f'attempt-{attempt:03}'
     report = root / 'build/build-report.json'
     if not report.exists():
-        return attempt, 'intent'
+        return attempt, 'intent', ''
     attempts = read_json(report).get('attempts')
-    return attempt, attempts[-1]['stage'] if attempts else 'requirements'
+    if not attempts:
+        return attempt, 'requirements', ''
+    stage = attempts[-1]
+    detail = _check_count(report.parent, stage) if stage['stage'] == 'package' else ''
+    return attempt, stage['stage'], detail
 
 
 if __name__ == '__main__':

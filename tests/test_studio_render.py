@@ -67,8 +67,13 @@ class StudioRenderTests(unittest.TestCase):
             }[call.work.name]
 
         recorded = native_run.Recorded(simulate)
+        progress = []
         with native_run.using(recorded):
-            facts, views, warnings, versions = self.inspect()
+            facts, views, warnings, versions = studio_render.inspect(
+                self.candidate, SCOPE, None, self.root, self.out, progress=progress.append)
+        self.assertEqual(progress, [
+            'Rendering the assembled board', 'Rendering the front', 'Rendering the back',
+            'Exporting the 3D model', 'Plotting the schematic'])
         self.assertIsNone(facts)
         self.assertEqual(views, dict(front='front.png'))
         self.assertEqual(versions, dict(KiCad='10.0.9'))

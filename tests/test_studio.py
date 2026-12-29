@@ -156,6 +156,31 @@ class StudioCase(unittest.TestCase):
             self.assertEqual(self.request('api/jobs', dict(REQUEST, design=raw))[0], 400)
             self.assertEqual(self.request('api/jobs', dict(request, requirements='also this'))[0], 400)
 
+    def test_progress_counts_reports_without_calling_them_passes_or_restarting_the_stage(self):
+        job = studio.Job(self.root, REQUEST, None)
+        job._advance('intent', 1)
+        run = self.root / 'build'
+        stage = dict(stage='package', directory='stages/07-package-board')
+        checks = run / stage['directory'] / 'review/checks'
+        checks.mkdir(parents=True)
+        write_json(run / 'build-report.json', dict(attempts=[stage]))
+        job._tick(force=True)
+        started = job.started
+        self.assertEqual(job.snapshot()['message'], 'Checks and fabrication')
+        write_json(checks / 'drc.json', dict(outcome='fail'))
+        (checks / 'writing.json.part').touch()
+        (checks / 'alias.json').symlink_to('drc.json')
+        job._tick(force=True)
+        self.assertEqual(job.snapshot()['message'], 'Checks and fabrication · 1 check report recorded')
+        write_json(checks / 'erc.json', dict(outcome='pass'))
+        job._tick(force=True)
+        self.assertIn('2 check reports recorded', job.snapshot()['message'])
+        self.assertEqual(job.started, started)
+        self.assertEqual(job.stage['state'], 'running')
+        self.assertNotIn('output', job.snapshot())
+        # A report outside the run cannot supply progress.
+        self.assertEqual(studio_job._check_count(run, dict(directory='../build/' + stage['directory'])), '')
+
     def test_build_reopen_and_changed_download(self):
         job = self.start_job()
         self.assertEqual(job['state'], 'complete', job)
@@ -305,7 +330,7 @@ class StudioCase(unittest.TestCase):
                 patch('agent_ee.studio_outputs.collect_outputs', return_value=draft) as exporter:
             result = studio_job.build(self.root, dict(mode='prose', requirements=quote),
                                       author=studio_job.DEFAULT_AUTHOR, on_inspect=self.fail)
-        exporter.assert_called_once_with(run, self.root / 'downloads', allow_fabrication=False)
+        exporter.assert_called_once_with(run, self.root / 'downloads', allow_fabrication=False, progress=None)
         self.assertIn('unresolved', result['error'])
         self.assertTrue(result['output']['intent']['requirements'][0]['unresolved'])
         self.assertCountEqual([item['file'] for item in result['output']['files']],

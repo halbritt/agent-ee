@@ -462,7 +462,7 @@ def _report(job, stage, report, rows, limitations, facts, versions):
     return '\n'.join(lines) + '\n'
 
 
-def _collect(run, scratch, out, *, allow_fabrication):
+def _collect(run, scratch, out, *, allow_fabrication, progress):
     report = retained_run.snapshot(run, checkpoint=native_run.checkpoint)
     plan = retained_run.read_plan(run, report) or {}
     stages = retained_run.completed(run, report)
@@ -485,7 +485,8 @@ def _collect(run, scratch, out, *, allow_fabrication):
             raise ValueError('Accepted build lacks a completed package')
         released = _manufacturing(run, report, stage, scope, files, rows, out)
     groups = plan.get('placement', {}).get('groups')
-    facts, views, notices, versions = studio_render.inspect(stage.candidate, scope, groups, scratch, out)
+    facts, views, notices, versions = studio_render.inspect(
+        stage.candidate, scope, groups, scratch, out, progress=progress)
     profiles = {row['id']: _profile_label(stage.candidate, files, row)
                 for row in rows if row['kind'] == 'fab_profile' and row['execution'] == 'ok'}
     checks, metrics, warnings = _summary(rows, facts, accepted, profiles=profiles, hand=assembly == 'hand')
@@ -541,7 +542,7 @@ def _collect(run, scratch, out, *, allow_fabrication):
     return job
 
 
-def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True) -> dict:
+def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True, progress=None) -> dict:
     """Export into a new directory. A partially covered brief must set allow_fabrication=False."""
     run, out = Path(run).resolve(), Path(out).absolute()
     if out.is_symlink() or out.exists() or out.resolve().is_relative_to(run):
@@ -553,7 +554,7 @@ def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True) -> 
             scratch = Path(tmp)
             staged = scratch / 'downloads'
             staged.mkdir()
-            result = _collect(run, scratch, staged, allow_fabrication=allow_fabrication)
+            result = _collect(run, scratch, staged, allow_fabrication=allow_fabrication, progress=progress)
             native_run.checkpoint()
             staged.rename(out)
             return result

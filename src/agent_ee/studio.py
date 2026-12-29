@@ -207,8 +207,15 @@ class Job:
                 data.update(state='cancelling', message='Stopping the active tools…')
             return data
 
-    def _advance(self, key, attempt):
+    def _advance(self, key, attempt, detail=''):
+        message = studio_job.LABELS[key]
+        if detail:
+            message += f' · {detail}'
+        if self.inputs['mode'] == 'prose':
+            message = f'Attempt {attempt} · {message}'
         if attempt == self.attempt and self.stage and self.stage['id'] == key:
+            with self.lock:
+                self.data['message'] = message
             return
         with self.lock:
             now = time.monotonic()
@@ -224,17 +231,14 @@ class Job:
                 if row['state'] == 'running':
                     row['seconds'] = round(now - self.started, 1)
                 row['state'] = 'complete'
-            message = studio_job.LABELS[key]
-            if self.inputs['mode'] == 'prose':
-                message = f'Attempt {attempt} · {message}'
             self.data.update(state='running', message=message)
 
     def _tick(self, force=False):
         if self.stage['id'] == 'inspect' or not force and time.monotonic() < self.next_poll:
             return
         self.next_poll = time.monotonic() + .5
-        attempt, key = studio_job.current_stage(self.root, self.inputs['mode'])
-        self._advance(key, attempt)
+        attempt, key, detail = studio_job.current_stage(self.root, self.inputs['mode'])
+        self._advance(key, attempt, detail)
 
     def run(self):
         result = {}
@@ -243,7 +247,7 @@ class Job:
         def event(data):
             if data.get('stage') == 'inspect':
                 self._tick(force=True)
-                self._advance('inspect', self.attempt)
+                self._advance('inspect', self.attempt, data.get('detail'))
             else:
                 result.update(data)
 
@@ -433,9 +437,14 @@ def headless(args):
     job = Job(out, inputs, None)
     print(f'Building {template["title"]} in {out}', flush=True)
     job.thread.start()
+    last_message = None
     try:
         while job.thread.is_alive():
             job.thread.join(.25)
+            status = job.snapshot()
+            if status['state'] == 'running' and status['message'] != last_message:
+                last_message = status['message']
+                print(last_message, flush=True)
     except KeyboardInterrupt:
         job.cancel.cancel()
         job.thread.join()

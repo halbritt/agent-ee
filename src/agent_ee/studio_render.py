@@ -133,7 +133,7 @@ def _render(candidate, work, source, view, warnings, *, wide=False):
     return path
 
 
-def inspect(candidate, scope, groups, scratch, out):
+def inspect(candidate, scope, groups, scratch, out, *, progress=None):
     """Keep each successful export, reporting unavailable views independently."""
     board = Path('/candidate') / safe_relative(scope['board'])
     schematic = Path('/candidate') / safe_relative(scope['schematic'])
@@ -165,7 +165,11 @@ def inspect(candidate, scope, groups, scratch, out):
         warnings.append(f'Previews unavailable. {error}')
         return facts, views, warnings, versions
 
-    for view in ('perspective', 'front', 'back', 'model'):
+    for view, detail in (('perspective', 'Rendering the assembled board'),
+                         ('front', 'Rendering the front'), ('back', 'Rendering the back'),
+                         ('model', 'Exporting the 3D model')):
+        if progress:
+            progress(detail)
         try:
             path = _render(candidate, scratch / view, board, view, warnings)
             shutil.copyfile(path, out / path.name)
@@ -181,6 +185,8 @@ def inspect(candidate, scope, groups, scratch, out):
     for view, side in (('schematic', None), ('copper_front', 'F'), ('copper_back', 'B')):
         if side and 'Poppler' not in versions:
             continue
+        if progress:
+            progress('Plotting the ' + {None: 'schematic', 'F': 'front copper layer', 'B': 'back copper layer'}[side])
         try:
             pdf = _plot(candidate, scratch / view, board if side else schematic, side)
             if not side:

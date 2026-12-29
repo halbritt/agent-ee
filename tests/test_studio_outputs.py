@@ -131,7 +131,7 @@ class StudioOutputTests(unittest.TestCase):
         self.render.assert_not_called()
 
     def test_change_during_render_loses_all_downloads(self):
-        def change(*args):
+        def change(*args, progress=None):
             (self.candidate / SCOPE['board']).write_text('changed after rendering')
             return None, {}, [], {}
         self.render.side_effect = change
