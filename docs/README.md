@@ -1,16 +1,14 @@
 # agent-ee manual
 
-This manual describes the current agent-ee worktree (package version 0.1.0),
-including scope/2 campaigns and empirical feedback. Guidance for agents working
-on the tool is in [AGENTS.md](../AGENTS.md); retired process documents are under
-[history](history/README.md). The implementation is a Python CLI and an
-agent discovery skill. Native KiCad files are the design authority. Review
-outputs apply to a captured candidate and declared criteria, not to an entire
-product's hardware qualification.
+Start with [Studio](studio.md) for a local browser workspace or use the
+[quickstart](quickstart.md) for a terminal build. Both work with the bundled
+Rust placement and routing engines. Keep the native KiCad project together
+with its libraries. Check results describe the saved board and its declared
+criteria. A bench test still requires hardware.
 
 | Task | Read |
 | --- | --- |
-| Get started with a 5-minute build and 3D preview | [Quickstart guide](quickstart.md) |
+| Generate an offline board, inspect the 3D model and open the KiCad project | [Quickstart guide](quickstart.md) |
 | Operate the 7-stage build in production (staging, checkpoints, resumption) | [Operator runbook](operator-runbook.md) |
 | Understand the 7-stage generative synthesis pipeline and candidate immutability | [Architecture & pipeline guide](architecture-pipeline.md) |
 | Benchmark generator, emitter, and dual-gate benchmark performance | [Benchmarking guide](benchmarking-guide.md) |

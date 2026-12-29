@@ -24,8 +24,14 @@ adoption, and repeats those checks in `verify-campaign`.
 
 ## Result compatibility
 
-When the resolved `kicad-route` checkout carries `tools/rust_engine_kicad.py`
-(`AGENT_EE_KICAD_ROUTE_CHECKOUT` -> `/opt/kicad-route` -> sibling `../kicad-route`),
+The included router lives in [crates/kicad-route](../crates/kicad-route/).
+An explicit checkout or `AGENT_EE_KICAD_ROUTE_CHECKOUT` takes precedence.
+Next comes the built local engine. Source checkouts without a build can
+use the sandbox or container mount at `/opt/kicad-route`, then a sibling
+`../kicad-route`. The bundle carries the donor commit and source digest in
+`UPSTREAM` so normal use requires no external Git repository or campaign state.
+
+When the selected checkout carries `tools/rust_engine_kicad.py`,
 `agent-ee` invokes `kicad-route-engine route-native` directly with
 `--native-bridge <checkout>/tools/rust_engine_kicad.py --python /usr/bin/python3`,
 a fresh non-existent output path, `--operation-result`, and `--save-request`.

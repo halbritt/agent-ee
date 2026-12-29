@@ -49,6 +49,17 @@ including the new native fixtures, generation tooling and vendored viewer runtim
   patch was already public from 2026-10-19 (commit `51f7bcf4`), which that
   authorization does not cover; see the row below. The upstream submission and
   the pin move are open.
+- The Studio distribution retains the upstream MIT notices for the
+  [native router and KiCad bridge](../crates/kicad-route/LICENSE)
+  (`KICAD-ROUTE-NATIVE`), the impedance adaptation in
+  [placement_impedance.py](../src/agent_ee/placement_impedance.py)
+  (`KICAD-ROUTE-IMPEDANCE`), KiCadRoutingTools methods in
+  [job.rs](../crates/placement-engine/src/job.rs) (`KRT-515`), and the
+  [three.js viewer](../src/agent_ee/viewer_assets/vendor/LICENSE) (`T14`).
+  The owner authorized a verified prerelease and delegated license selection
+  on 2026-12-29. The maintainer chose to keep the upstream licenses.
+  The Linux binary bundle also contains `RUST-NOTICES.txt`, collected
+  from the actual dependency versions in both Cargo lockfiles.
 - Every other origin is **unresolved**. Those files are not offered under MIT.
   Each origin needs an owner decision, recorded in the inventory, before its
   status changes. Ownership of this repository, or of the checkout a file was

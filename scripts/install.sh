@@ -40,8 +40,7 @@ install_link "$agent_ee_root/bin/agent-ee" "$HOME/.local/bin/agent-ee"
 install_link "$agent_ee_root/skills/agent-ee" "$HOME/.agents/skills/agent-ee"
 install_link "$agent_ee_root/skills/agent-ee" "${CODEX_HOME:-$HOME/.codex}/skills/agent-ee"
 install_link "$agent_ee_root/skills/agent-ee" "$HOME/.claude/skills/agent-ee"
-printf 'Installed agent-ee CLI and discovery links. Run: agent-ee doctor\n'
-if [[ ! -x /usr/local/libexec/agent-ee/agent-ee-placement ]]; then
-    printf 'Placement requires the Rust planner in /usr/local/libexec/agent-ee/.\n'
-    printf 'Build and install it as documented in %s/docs/installation.md#rust-placement-engine\n' "$agent_ee_root"
+printf 'Installed agent-ee CLI and discovery links. Run agent-ee studio\n'
+if [[ ! -x "$agent_ee_root/build/placement-engine/agent-ee-placement" || ! -x "$agent_ee_root/crates/kicad-route/rust-engine/target/release/kicad-route-engine" ]]; then
+    printf 'To build the bundled engines run /usr/bin/python3 "%s/scripts/build_native.py"\n' "$agent_ee_root"
 fi

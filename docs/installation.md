@@ -1,8 +1,22 @@
 # Installation and environment
 
+## Install Studio
+
+Start with the [Linux release bundle](studio.md#start-studio) for browser and
+CLI use. It includes both native executables and the local viewer. Extract the
+whole directory, keep its files together and run `./studio`. You can launch it
+from anywhere. Projects are stored separately from the software.
+
 ## Tested environment
 
-The current native image uses Linux, Python 3.12, KiCad 10.0.7, corrected ngspice 47
+The Studio build host runs Ubuntu 26.04.1 x86-64, Python 3.14.4, KiCad 10.0.9
+with matching libraries and Python bindings, ngspice 45.2, Bubblewrap 0.11.1,
+NumPy 2.3.5, SciPy 1.16.3 and Poppler 26.01.0. The Linux archive targets
+`x86_64-unknown-linux-gnu`. The included `RELEASE.json` records source and
+engine versions. Check **Toolchain** in the browser to diagnose local
+dependencies. It tests both sandbox startup and the available imports.
+
+The current native imageThe current native image uses Linux, Python 3.12, KiCad 10.0.7, corrected ngspice 47
 and Bubblewrap 0.9.0. The simulator correction and exact build are documented in
 [Container image](container.md). Earlier local review demonstrations used Claude
 Code 2.1.302; subscription harnesses are not installed in the native image. These
@@ -10,7 +24,7 @@ are observed versions, not a compatibility matrix. Windows, macOS, other KiCad m
 Claude Code versions have not been demonstrated. In particular, the native
 checks configure KiCad's `10.0` settings directory and `KICAD10_*` paths.
 
-The Python package declares version 0.1.0 and Python `>=3.12` in
+The Python package declares version 0.2.0rc1 and Python `>=3.12` in
 [pyproject.toml](../pyproject.toml). Orchestration uses the standard library.
 The running interpreter must import KiCad's `pcbnew` bindings. The supported
 source launcher uses `/usr/bin/python3`; a package entry point can use a different
@@ -24,6 +38,9 @@ A virtual environment that hides system bindings is insufficient.
 | `agent-ee-placement` | Complete Rust placement planner; installed at `/usr/local/libexec/agent-ee/agent-ee-placement` in the image |
 | `kicad-cli` | JSON ERC/DRC, schematic parity, native XML netlist |
 | `pcbnew` / `_pcbnew` | Saved-board geometry and runtime identity |
+| `kicad-route-engine` | Native routing engine and bridge supplied in the Linux bundle |
+| `numpy`, `scipy` | Placement and numerical optimization in the system interpreter |
+| `pdftoppm`, `pdftotext` | Previews and supplier document extraction via Poppler |
 | `ngspice` | Passive transient check; also included in runtime fingerprints |
 | `bwrap` | Filesystem/process/network isolation for invoked checks and reviewers |
 | `claude`, `codex`, `agy` | Selected subscription reviewer/adjudicator harnesses; install those used by your profile |
@@ -54,16 +71,24 @@ review subprocesses. Explicit profiles select Claude, Codex or Agy; see [profile
 
 ## Checkout and links
 
-The GitHub repository is public. These commands require the prerequisites above:
+For development, install the [Studio dependencies](studio.md#start-studio),
+Git, a native linker and current stable Rust with Cargo. The build uses the
+two committed Cargo lockfiles, compiles the engines and runs the placement
+tests. The first build downloads Rust dependencies. Subsequent builds can
+use `--offline`. On shared hosts use `mise run build:native` for admission.
 
 ```sh
 git clone https://github.com/halbritt/agent-ee.git
 cd agent-ee
-./scripts/install.sh
-agent-ee doctor
+/usr/bin/python3 scripts/build_native.py
+./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"
+./studio
 ```
 
-The installer creates these symlinks to the current checkout:
+Use `./bin/agent-ee` directly to keep all changes local to the checkout. Run
+`./scripts/install.sh` only if you also want CLI and agent skill links.
+
+The installer creates these symlinksThe installer creates these symlinks to the current checkout:
 
 | Destination | Target |
 | --- | --- |
@@ -110,40 +135,42 @@ digest-pinned Rust 1.99.1 toolchain and committed
 before running the Rust tests and release build offline. The CPU target is
 portable `x86-64`, not the build host's CPU. The final image contains the binary
 and its adjacent `.json` receipt, with no Rust compiler or Cargo installation.
-The source launcher and Python wheel alone do not include this executable.
+The Linux Studio download contains the tested binary and the adjacent JSON
+file. A Python wheel alone lacks both engines and the source-layout runtime
+resources. The supported entry point is `bin/agent-ee`, which verifies the
+local planner at `build/placement-engine/agent-ee-placement` and selects it
+for child processes. For legacy development an explicit `AGENT_EE_RUST_PLANNER`
+can override this. The link installer never needs elevated privileges.
 
-On the project's configured build hosts, acquire it through `ae-ci-exec`, which
-builds this checkout's CI image under native admission, then copy the artifacts:
-
-```sh
-ae-ci-exec . -- sh -eu -c '
-  mkdir -p build/placement-engine
-  cp /usr/local/libexec/agent-ee/agent-ee-placement build/placement-engine/
-  cp /usr/local/libexec/agent-ee/agent-ee-placement.json build/placement-engine/
-'
-sudo install -D -m 755 build/placement-engine/agent-ee-placement \
-  /usr/local/libexec/agent-ee/agent-ee-placement
-sudo install -D -m 644 build/placement-engine/agent-ee-placement.json \
-  /usr/local/libexec/agent-ee/agent-ee-placement.json
-./scripts/install.sh
-agent-ee doctor --checks-only
-```
-
-The explicit system installation keeps the executable available under the tool
-sandbox's `/usr` mount and cleared environment. The link installer does not
-elevate privileges or build software. Use the container directly if the host is
-not a compatible Linux amd64 environment. `AGENT_EE_RUST_PLANNER` can select a
-development executable for direct callers; it is not a substitute for installing
-the binary where sandboxed callers can resolve it. With neither set, a checkout
-uses its own `build/placement-engine/agent-ee-placement`, or the main checkout's
-from a worktree, and refuses it unless `verify` above passes for this checkout.
-
-[scripts/build_placement_engine.py](../scripts/build_placement_engine.py) separates
+[scripts/build_placement_engine.py][scripts/build_placement_engine.py](../scripts/build_placement_engine.py) separates
 dependency acquisition (`fetch`), offline unit tests and compilation (`build`),
 and compiler-free receipt validation (`verify`). Verification checks the binary,
 Cargo lock, compiler identity, Rust sources, compiled locality data and build
 script against the receipt. Rebuilding an updated checkout requires installing
 the new binary and receipt together.
+
+## Bundled router and Linux packages
+
+The source tree includes the production native engine and its Python bridge
+under `crates/kicad-route`. The [routing adapter](routing-adapter.md#result-compatibility)
+documents discovery and explicit overrides. Building the application reads
+only the in-tree sources and Cargo dependencies. It does not start, update or
+consume any router development campaigns.
+
+Maintainers can refresh the sources from a local checkout using
+`/usr/bin/python3 scripts/import_router.py /path/to/kicad-route --ref REVISION`.
+Choose the current committed revision at the start of the run. The script
+reads a Git archive and writes the native source, tests, bridge, upstream
+notice and revision under `crates/kicad-route`. Review the diff and rebuild.
+Run `mise run test:router` and the native integration checks before shipping.
+
+To reproduce the download, start from a clean committed checkout after
+`build:native` and run `mise run package:linux` or
+`/usr/bin/python3 scripts/package_release.py`. Use the same `--target-dir`
+for both commands if you set a custom cache. The archive and `SHA256SUMS`
+go to `build/release/` unless you set `--out`. The script collects license
+notices from the local Cargo cache. Verify the extracted copy with no router
+or planner overrides and run the first board from that copy.
 
 ## Container image
 
@@ -245,6 +272,16 @@ Inputs, verdicts and the local evidence for this behavior
 are listed in the [container reference](container.md#reusable-action).
 
 ## Subscription authentication
+
+Studio needs no subscription to build the starter or local hand-assembly
+designs. To generate designs from prose, run `./studio --allow-prose`.
+Install the native Codex executable with its adjacent executable
+`codex-code-mode-host` and use a signed-in ChatGPT profile. The standard
+standalone location is detected automatically. If needed, point
+`AGENT_EE_CODEX_BINARY` at the native binary and `AGENT_EE_CODEX_AUTH_HOME`
+at the directory holding the signed-in profile. Otherwise the CLI uses
+`CODEX_HOME` or `~/.codex`. The toolchain panel checks local prerequisites
+without consuming subscription quota.
 
 Authenticate each selected harness through its subscription workflow. Credential
 paths, native executable discovery and overrides are documented in

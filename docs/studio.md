@@ -80,7 +80,7 @@ Recheck the board if you edit the KiCad files. The exports and check results ref
 
 ## More help
 
-- Run `./studio --no-browser` for the private URL or `./bin/agent-ee doctor --router-checkout "$PWD/crates/kicad-route"` for the native tool report.
+- Run `./studio --no-browser` for the private URL or `./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"` for the native tool report.
 - Keep the extracted directory intact. Extract updates into a fresh directory and reopen the same workspace.
 - [Manual](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/README.md) · [Source and installation](https://github.com/halbritt/agent-ee/tree/v0.2.0-rc.1) · [Report an issue](https://github.com/halbritt/agent-ee/issues)
 

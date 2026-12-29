@@ -1,158 +1,40 @@
-# Quickstart: Generating Your First PCB with agent-ee
+# Your first KiCad project
 
-This guide walks you through generating a manufacturing-ready printed circuit board (PCB) from an engineering build plan in under five minutes.
+The quickest route is [Studio](studio.md). Install the native dependencies, extract the Linux bundle, run `./studio` and select **Build board**. Choose **Design JSON** to change the circuit itself or start with `./studio --allow-prose` to describe another board.
 
-`agent-ee` is a deterministic, multi-stage generative EDA pipeline. It takes structured engineering intent (requirements, component specifications, board envelope, and placement constraints) and synthesizes native KiCad schematics, routed boards, 3D renderings, and sealed manufacturing fabrication packages (Gerbers, drill files, BOM, and CPL).
+The same build is available from a terminal. The following commands run from the extracted directory or a [built checkout](installation.md#checkout-and-links).
 
----
+## Build offline
 
-## 1. Prerequisites and Preflight Check
+Choose a new folder for each run. All dimensions are in millimeters.
 
-Before running a build, verify that all required native EDA tools and binaries are installed and accessible. Run the built-in diagnostic probe:
-
-```bash
-./bin/agent-ee doctor --checks-only
+```sh
+./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"
+./bin/agent-ee starter --out "$HOME/rc-low-pass" \
+    --resistance-ohm 10000 --capacitance-nf 100 --width-mm 30 --height-mm 20
 ```
 
-The `--checks-only` flag probes native compilation tools without checking for optional Large Language Model (LLM) reviewer harnesses (`claude`, `codex`, `agy`):
+Look in `$HOME/rc-low-pass/downloads/`. Read `checks.txt`, extract the KiCad project with its libraries and inspect the native schematic and routed PCB. Compare the actual board with the rendered PNGs and the 3D model. The ideal RC filter reaches about 63% of the input voltage after one time constant. Look for that value at 1 ms in `response.csv`.
 
-* **KiCad CLI (`kicad-cli`)**: Version 10.0.7 or later (used for ERC, DRC, and export operations).
-* **Native Python Bindings (`pcbnew`)**: The native C++ extension installed with KiCad (e.g., in `/usr/lib/python3/dist-packages/_pcbnew.so`).
-* **Placement Engine (`agent-ee-placement`)**: The compiled Rust geometric solver located at `/usr/local/libexec/agent-ee/agent-ee-placement` (or overridden via `AGENT_EE_RUST_PLANNER`).
-* **Simulation Engine (`ngspice`)**: Version 45 or later (used for active SPICE checks).
-* **Process Sandboxing (`bwrap`)**: Bubblewrap 0.11 or later (used to isolate tool runs with read-only candidate mounts).
-* **PDF Utility (`pdftotext`)**: Poppler 26 or later (used to extract datasheet text).
+A failed build returns a nonzero exit code. Look at `build.log`, `project.json` and the stage results under `build/`. If enough of the board exists to inspect, you can still open a draft. The [troubleshooting guide](troubleshooting-faq.md) covers individual stages.
 
-When all checks pass, `agent-ee doctor` outputs a structured JSON report and exits with code `0`.
+## Change the design
 
----
+Use the downloadable `design.json` with Studio's local editor. The design ties real KiCad symbols and footprints to pins, nets, physical constraints and checks. To run the lower-level steps yourself, copy the statement, edit the circuit and its checks together and compile into fresh directories.
 
-## 2. Anatomy of a Minimal Build Plan
-
-The build generator consumes a JSON build plan adhering to the `agent-ee.build-plan/2` (or `agent-ee.build-plan/1`) schema. A build plan specifies where source inputs reside and maps each pipeline stage to input files:
-
-```json
-{
-  "schema": "agent-ee.build-plan/2",
-  "source": "inputs",
-  "envelope": "envelope.json",
-  "requirements": {
-    "map": "requirement-map.json",
-    "record": "spec-record.json",
-    "spec": "spec.md",
-    "obligations": "obligations.json"
-  },
-  "parts": {
-    "manifest": "parts.json",
-    "circuit": "circuit.json",
-    "layout": "layout.json"
-  },
-  "placement": {
-    "intent": "placement-intent.json",
-    "groups": "groups.json",
-    "budget_s": 600,
-    "search": {
-      "seeds": [1, 2, 3, 4],
-      "steps_per_seed": 100000,
-      "shortlist": 2
-    },
-    "router": {
-      "checkout": "/opt/kicad-route"
-    }
-  }
-}
+```sh
+mkdir -p "$HOME/board-lab"
+cp "$HOME/rc-low-pass/design.json" "$HOME/board-lab/design.json"
+./bin/agent-ee design capture "$HOME/board-lab/design.json" --out "$HOME/board-lab/captures"
+./bin/agent-ee design compile "$HOME/board-lab/design.json" \
+    --captures "$HOME/board-lab/captures" --out "$HOME/board-lab/bundle"
+./bin/agent-ee build run "$HOME/board-lab/bundle/build-plan.json" --out "$HOME/board-lab/run"
 ```
 
-Key configuration sections:
-* **`envelope`**: Defines physical board geometry (width, height, edge cut vertices, and keepout boundaries).
-* **`requirements`**: Tracks natural-language requirements in Markdown (`spec.md`) and maps them to executable acceptance checks (`requirement-map.json`).
-* **`parts`**: Defines selected components, vendor part numbers (e.g., LCSC), KiCad symbol identifiers, and footprint libraries.
-* **`placement`**: Configures the Rust geometric optimizer search budget, random seeds, and router parameters.
+The hand-assembly design uses local KiCad libraries. Supplier-captured designs need separate sourcing information. See the [design format](design-compile.md) and [build stages](build-workflow.md) for the differences.
 
----
+## Inspect before ordering
 
-## 3. Running the Generator
+Use the [Studio output guide](studio.md#read-the-outputs) to check fabrication files and remaining physical work. A complete route can still violate design rules. Passing software checks also leaves electrical and physical questions for engineering review. Inspect the actual Gerber and drill layers and confirm all parts, orientations and dimensions with the intended supplier.
 
-To execute the 7-stage manufacturing build pipeline, run `agent-ee build run` pointing to your build plan and specifying an output run directory:
-
-```bash
-./bin/agent-ee build run bundles/i2c/build-plan.json --out runs/quickstart-run
-```
-
-As execution proceeds, `agent-ee` coordinates the 7 sequential pipeline stages:
-
-```
-[01 requirements]       Parsing requirements and establishing check baselines...
-[02 parts]              Compiling part manifest and binding footprint land patterns...
-[03 scaffold]           Generating native .kicad_pcb envelope, layer stackup, and netclasses...
-[04 schematic]          Emitting hierarchical .kicad_sch, annotating footprints, and running native ERC...
-[05 placement-routing]  Executing Rust placement solver and kicad-route autorouter...
-[06 artwork]            Resolving silkscreen collisions and adjusting reference designators...
-[07 package]            Executing checks-only gate (ERC, DRC, DFM) and exporting Gerbers, drills, BOM, CPL...
-```
-
-Each stage consumes the immutable artifacts produced by earlier stages. If all native checks (ERC, DRC, netlist parity) pass without violations, the command finishes with status `accepted` and exits with code `0`.
-
----
-
-## 4. Inspecting the Candidate Outputs
-
-All generated files are sealed within the run output directory. Captured preflight inputs are preserved in `runs/quickstart-run/source/`, intermediate stage outputs reside in `runs/quickstart-run/stages/<01..07>-<stage>-<hex>/candidate/`, and the final manufacturing package resides in the package stage directory:
-
-```bash
-ls -la runs/quickstart-run/stages/07-package-*/candidate/
-```
-
-Key output files:
-* **Native CAD Files**:
-  * `*.kicad_sch`: Fully annotated, native KiCad 10 schematic with complete netlist connectivity.
-  * `*.kicad_pcb`: Fully routed PCB layout with copper fills, thermal reliefs, and design-rule compliant clearances.
-  * `*.kicad_pro`: KiCad project configuration.
-  * `*.kicad_dru`: Native KiCad design rules file.
-* **Manufacturing Fabrication Package**:
-  * `*.gbr`: RS-274X Gerber files for copper layers (`F.Cu`, `B.Cu`), soldermask (`F.Mask`, `B.Mask`), silkscreen (`F.Silkscreen`, `B.Silkscreen`), and board edge (`Edge.Cuts`).
-  * `*.drl`: Excellon NC drill files for plated through-holes and vias.
-  * `BOM.csv`: Bill of Materials mapping reference designators to manufacturer part numbers and LCSC order codes.
-  * `CPL.csv`: Component Placement List (Pick-and-Place) with exact X, Y coordinates, rotation, and board side.
-* **Custody and Qualification Records**:
-  * `accepted-package.json`: Contains the cryptographic SHA-256 hashes of all exported fabrication artifacts (located inside `stages/07-package-*/accepted-package.json`).
-  * `build-report.json`: Comprehensive report at the run root recording stage receipts, runtime fingerprints, check outcomes, and the relative path to the candidate directory under the `"candidate"` key (`report["candidate"]`).
-
----
-
-## 5. Visualizing the Result in 3D
-
-`agent-ee` provides built-in 3D visualization tools that do not require opening the KiCad GUI.
-
-### Interactive Web Viewer (`view3d`)
-
-Generate a standalone Three.js 3D web bundle to inspect the board, components, and layer stack in your browser:
-
-```bash
-./bin/agent-ee view3d runs/quickstart-run/stages/07-package-*/candidate/board.kicad_pcb --out /tmp/board-viewer --port 8080 --no-browser
-```
-
-To export the web viewer files without launching an HTTP server:
-
-```bash
-./bin/agent-ee view3d runs/quickstart-run/stages/07-package-*/candidate/board.kicad_pcb --out build/viewer-export --export-only
-```
-
-### Photorealistic Ray-Traced Renders (`render3d`)
-
-To generate publication-grade ray-traced PNG renderings (top, bottom, and isometric views) using the native KiCad raytracer:
-
-```bash
-./bin/agent-ee render3d runs/quickstart-run/stages/07-package-*/candidate/board.kicad_pcb --out renders/quickstart --quality basic --jobs 3
-```
-
-This exports high-resolution images (`top.png`, `bottom.png`, `isometric.png`) to `renders/quickstart/` along with an audit manifest.
-
----
-
-## 6. Next Steps
-
-* **Production Operations**: Read the [Operator Runbook](operator-runbook.md) for instructions on checkpoints (`--through`), resuming interrupted builds (`--resume`), and production container deployment.
-* **Pipeline Architecture**: Read the [Architecture & Pipeline Guide](architecture-pipeline.md) for a technical deep-dive into candidate immutability, the Rust placement solver, and Bubblewrap sandboxing.
-* **CLI Reference**: Consult the [CLI Reference](cli-reference.md) for the complete list of all subcommands, options, and exit codes.
-* **Troubleshooting**: If a stage fails or reports an ERC/DRC violation, see the [Generator Troubleshooting & FAQ](troubleshooting-faq.md).
+For a standalone interactive 3D inspection of a saved board, use [view3d](cli-reference.md#view3d). For scripted builds see the [CLI reference](cli-reference.md).

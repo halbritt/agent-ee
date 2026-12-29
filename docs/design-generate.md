@@ -269,14 +269,20 @@ false and `engineering_review` is `not_claimed` when a review ran on a rejected
 attempt, else `not_run`; each attempt row keeps its own results. Supplier
 preview and physical test are never claimed.
 
-An attempt that passes those file/review gates but has any `unsupported`
-untraced item, or an `unsupported` envelope, ends `accepted_partial`. Its
-`accepted` flag is false, and the CLI exits 1: it does not satisfy all the
-requirements. `claims.file_release` still records that the implemented subset
-passed file release; the untraced entries and reasons describe the gap.
-`not_applicable` entries alone do not require this qualifier. Benchmarks continue
-after `accepted_partial`, retain the untraced items, and never count it as plain
-`accepted` or populate `attempts_to_accepted` for it.
+A passing build can be `accepted_partial` when the author returned an
+`unsupported` envelope, a required item has an untraced response (even
+`not_applicable`), or the design conflicts with a recognized board
+specification. Explicit layer counts and simple declarations such as
+“PCB thickness 1.2 mm” and “board size 30 × 20 mm” get comparisons.
+The text checks are conservative and cannot resolve arbitrary ranges,
+negation, alternatives or unstated constraints. Review the full statement.
+Every item marked `unsupported` also keeps the result partial.
+
+For a partial result the CLI exits 1 with `accepted` false. The field
+`claims.file_release` refers to the implemented subset. Studio makes a
+draft available when possible and withholds manufacturing downloads.
+Benchmarks retain these items separately and do not count a partial
+result toward `attempts_to_accepted`.
 
 ## Final states
 
@@ -287,7 +293,7 @@ one of these final states:
 | State | Meaning | Benchmark |
 |---|---|---|
 | `accepted` | An attempt passed file release (and review when requested). | continues |
-| `accepted_partial` | The expressible subset passed file release/review; unsupported requirements remain. | continues |
+| `accepted_partial` | The expressible subset passed its checks. Unresolved requirements remain. | continues |
 | `unsupported` | The author reported that the compiler subset cannot express the requirements. | continues |
 | `author_timeout` | The last author turn timed out and no attempt or time was left. | continues |
 | `review_incomplete` | The engineering review ended without a usable outcome and no review seat failed; no further seat was called. | continues |
