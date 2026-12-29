@@ -133,6 +133,7 @@ class StudioRenderTests(unittest.TestCase):
         self.assertEqual(facts['layers'], 2)
         self.assertAlmostEqual(facts['width_mm'], 20, places=4)
         self.assertAlmostEqual(facts['height_mm'], 12, places=4)
+        self.assertEqual(facts['thickness_mm'], 1.6)
         self.assertEqual(facts['model_counts']['footprints'], 3)
         self.assertEqual(facts['footprints'], 3)
         self.assertEqual(facts['grouping'][0]['max_span_mm'], 5)
@@ -148,6 +149,15 @@ class StudioRenderTests(unittest.TestCase):
         self.assertEqual(sum(len(n['tracks']) for n in net_map['nets']), 5)
         self.assertEqual(sum(len(n['vias']) for n in net_map['nets']), 1)
         self.assertEqual(len({p['ref'] for n in net_map['nets'] for p in n['pads']}), 3)
+        pads = {(p['ref'], p['number']): p for n in net_map['nets'] for p in n['pads']}
+        self.assertEqual(set(pads['R1', '1']['outlines']), {'F.Cu'})
+        self.assertNotIn('holes', pads['R1', '1'])
+        header = pads['J1', '1']
+        self.assertEqual(set(header['outlines']), {'F.Cu', 'B.Cu'})
+        for rings in header['outlines'].values():
+            self.assertEqual({tuple(p) for p in rings[0]}, {(x, y) for x in (99.15, 100.85) for y in (99.15, 100.85)})
+        hole, = header['holes']
+        self.assertAlmostEqual(max(x for x, _ in hole), 100.5, delta=.002)
         self.assertEqual(set(versions), {'KiCad', 'pcbnew', 'Poppler'})
         viewer._validate_glb(self.out / views['model'])
         self.assertTrue((self.out / 'schematic.pdf').read_bytes().startswith(b'%PDF-'))
@@ -162,6 +172,39 @@ class StudioRenderTests(unittest.TestCase):
 
 
 class CopperMetricsTests(unittest.TestCase):
+    def test_native_thickness_requires_matching_saved_value(self):
+        board = Mock()
+        board.GetDesignSettings().GetBoardThickness.return_value = 1_600_000
+        self.assertEqual(studio_probe._thickness_mm(board, FIXTURE / 'rc_filter.kicad_pcb'), 1.6)
+        with tempfile.TemporaryDirectory() as directory:
+            board_path = Path(directory) / 'tiny.kicad_pcb'
+            for general in ('', '(thickness 1.2)'):
+                board_path.write_text(f'(kicad_pcb (general {general}))')
+                self.assertIsNone(studio_probe._thickness_mm(board, board_path))
+
+    def test_native_pad_geometry_keeps_per_layer_offsets_cutouts_and_drill_contours(self):
+        def polygon(points, cutout=()):
+            def chain(coords):
+                return SimpleNamespace(PointCount=lambda: len(coords), CPoint=lambda i: SimpleNamespace(
+                    x=coords[i][0] * 1_000_000, y=coords[i][1] * 1_000_000))
+            return SimpleNamespace(OutlineCount=lambda: 1, Outline=lambda i: chain(points),
+                                   HoleCount=lambda i: int(bool(cutout)), Hole=lambda i, h: chain(cutout))
+
+        front = [[-2, 1], [3, 1], [3, 3], [-2, 3]]
+        back = [[1, 1], [2, 1], [2, 4], [1, 4]]
+        cutout = [[-1, 1.5], [0, 1.5], [-1, 2]]
+        slot = [[1.3, 1.4], [1.7, 1.4], [1.7, 2.4], [1.3, 2.4]]
+        pad, pcbnew = Mock(), Mock()
+        pad.GetEffectivePolygon.side_effect = [polygon(front, cutout), RuntimeError('no shape'), polygon(back)]
+        pad.HasHole.return_value = True
+        pcbnew.SHAPE_POLY_SET.return_value = polygon(slot)
+        pad.TransformHoleToPolygon.return_value = True
+        shape = studio_probe._pad_geometry(pad, {0: 'F.Cu', 1: 'In1.Cu', 2: 'B.Cu'}, pcbnew)
+        self.assertEqual(shape, dict(outlines={'F.Cu': [front, cutout], 'B.Cu': [back]}, holes=[slot]))
+        pad.GetEffectivePolygon.side_effect = [polygon([])]
+        pad.TransformHoleToPolygon.return_value = False
+        self.assertEqual(studio_probe._pad_geometry(pad, {0: 'F.Cu'}, pcbnew), {})
+
     def test_net_inspector_keeps_absolute_coordinates_turns_and_native_lengths(self):
         def point(x, y):
             return SimpleNamespace(x=x * 1_000_000, y=y * 1_000_000)
@@ -184,6 +227,8 @@ class CopperMetricsTests(unittest.TestCase):
         hole.GetAttribute.return_value = 9
         pad.GetAttribute.return_value = 1
         pad.GetPosition.return_value = point(-2, 10)
+        pad.GetEffectivePolygon.side_effect = RuntimeError('no polygon')
+        pad.HasHole.return_value = False
         pad.GetNumber.return_value = '1'
         pad.FlashLayer.return_value = True
         pad.IsOnLayer.side_effect = lambda layer: layer == 0

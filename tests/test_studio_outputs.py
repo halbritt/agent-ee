@@ -66,6 +66,19 @@ class StudioOutputTests(unittest.TestCase):
         for entry in job['files']:
             self.assertEqual(entry['bytes'], (self.out / entry['file']).stat().st_size)
 
+    def test_native_thickness_in_studio_and_downloads_without_assuming_a_default(self):
+        facts = dict(width_mm=20, height_mm=12, thickness_mm=1.6, layers=2, footprints=3, grouping=[],
+                     routing=dict(length_mm=19.315, tracks=5, vias=1, below_class=[]),
+                     model_counts=dict(footprints=3, footprints_fully_resolved=3), missing_models=[])
+        self.render.return_value = facts, {}, [], {}
+        job = studio_outputs.collect_outputs(self.run, self.out)
+        self.assertIn(dict(label='Nominal thickness', value='1.6 mm'), job['metrics'])
+        self.assertIn('Nominal thickness — 1.6 mm', (self.out / 'checks.txt').read_text())
+        facts['thickness_mm'] = None
+        _, metrics, warnings = studio_outputs._summary([], facts, True)
+        self.assertIn(dict(label='Nominal thickness', value='Unconfirmed'), metrics)
+        self.assertTrue(any('board thickness' in warning for warning in warnings))
+
     def test_forged_acceptance_without_package_and_modified_board_fail_closed(self):
         self.report.update(status='accepted', accepted=True)
         retained_run.write_report(self.run, self.report)
