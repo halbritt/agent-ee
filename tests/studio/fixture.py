@@ -1,8 +1,7 @@
-"""Serve self-contained browser fixtures. No builds, subscriptions or user files."""
+"""Exercise Studio's HTTP and browser code without user workspaces or model calls."""
 
 import argparse
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from copy import deepcopy
 import json
 from pathlib import Path
 import shutil
@@ -10,61 +9,77 @@ import signal
 import sys
 import tempfile
 
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "src"))
 
-from agent_ee.render3d import render_board
-from agent_ee.studio_intent import starter
-from agent_ee.viewer import build_viewer
+from agent_ee import studio_http, studio_intent, studio_job, studio_render
+from agent_ee.storage import digest
 
 
-def prepare(root):
-    assets = ROOT / "src/agent_ee"
-    public = root / "public"
-    session = public / "fixture"
-    jobs = session / "api/jobs"
-    jobs.mkdir(parents=True)
-    shutil.copytree(assets / "studio_assets", public, dirs_exist_ok=True)
-    shutil.move(public / "index.html", session)
-    shutil.copytree(assets / "viewer_assets/vendor", public / "vendor")
+class Fixture:
+    """Synthetic build states with real native previews from the RC test fixture."""
 
-    board = ROOT / "fixtures/rc/control/rc_filter.kicad_pcb"
-    build_viewer(board, root / "model")
-    render_board(board, root / "renders", views=("isometric",), quality="basic", width=800, height=600, jobs=1)
-    shutil.copyfile(root / "model/board.glb", session / "board.glb")
-    shutil.copyfile(root / "renders/rc_filter-3d-isometric.png", session / "perspective.png")
+    def __init__(self, root):
+        self.root = root
+        self.starter = studio_intent.starter()
+        common = dict(name="Browser fixture", mode="starter", created="2026-01-02T03:04:05Z",
+                      values={field["id"]: field["default"] for field in self.starter["fields"]})
+        complete = dict(common, id="1" * 32, state="complete",
+                        stages=[dict(label=label, state="complete", seconds=1)
+                                for label in studio_job.LABELS.values()])
+        failed = dict(common, id="2" * 32, state="failed", error="Fixture failure. Check toolchain settings.",
+                      stages=[dict(label="Schematic", state="failed", detail="KiCad unavailable.")])
+        self.jobs = {job["id"]: job for job in (complete, failed)}
+        folder = root / complete["id"] / "downloads"
+        folder.mkdir(parents=True)
+        board = Path("/candidate/rc_filter.kicad_pcb")
+        views = {}
+        for view in ("model", "perspective"):
+            path = studio_render._render(ROOT / "fixtures/rc/control", root / view, board, view, [])
+            shutil.copyfile(path, folder / path.name)
+            views[view] = path.name
+        drc = dict(coordinate_units="mm", kicad_version="fixture", violations=[], schematic_parity=[],
+                   unconnected_items=[dict(description="Missing connection", severity="error",
+                                           items=[dict(description="R1 pad 1", pos=dict(x=1, y=2))])])
+        (folder / "drc.json").write_text(json.dumps(drc))
+        files = [dict(file=path.name, label=path.stem.title(), bytes=path.stat().st_size,
+                      group="reports" if path.suffix == ".json" else "inspection", sha256=digest(path))
+                 for path in sorted(folder.iterdir())]
+        complete["output"] = dict(
+            files=files, views=views, warnings=["Test fixture with synthetic check data."],
+            checks=[dict(label="Board rules", state="warning", detail="One example issue")],
+            bom=[dict(references="R1", value="10k", quantity=1, footprint="0603")],
+            response=dict(step_v=1, output_net="OUT", samples=[[0, 0], [1, .63], [3, .95]],
+                          measurements=[dict(at_ms=1, measured=.63, min=.62, max=.64, within_limits=True)]))
 
-    files = [dict(file=name, url="/fixture/" + name, label=label, group="inspection",
-                  bytes=(session / name).stat().st_size)
-             for name, label in [("board.glb", "3D model"), ("perspective.png", "Isometric")]]
-    first = starter()
-    common = dict(name="Browser fixture", mode="starter", created="2026-01-02T03:04:05Z",
-                  values={field["id"]: field["default"] for field in first["fields"]})
-    complete = dict(common, id="finished", state="complete",
-                    stages=[dict(label="Render", state="complete", seconds=2)],
-                    output=dict(files=files, views=dict(model="board.glb", perspective="perspective.png"),
-                                warnings=["Test fixture. The model is for visual inspection only."],
-                                checks=[dict(label="Electrical rules", state="unknown", detail="Not run")],
-                                bom=[dict(references="R1", value="10k", quantity=1, footprint="0603")]))
-    failed = dict(common, id="failed", state="failed", error="Fixture failure. Check toolchain settings.",
-                  stages=[dict(label="Schematic", state="failed", detail="KiCad unavailable.")])
-    for job in [complete, failed]:
-        (jobs / job["id"]).write_text(json.dumps(job))
-    config = dict(starter=first, ready=True, version="test", tools=[], jobs=[complete, failed],
-                  prose=False, prose_reason="Start Studio with --allow-prose and sign in to Codex.")
-    (session / "api/config").write_text(json.dumps(config))
-    return public
+    def config(self):
+        return dict(starter=self.starter, ready=True, version="test", tools=[], jobs=list(self.jobs.values()),
+                    prose=False, prose_reason="Start Studio with --allow-prose and sign in to Codex.")
+
+    def get(self, key):
+        return deepcopy(self.jobs[key])
+
+    def submit(self, data):
+        inputs = studio_job.validate_request(data, prose=False)
+        key = "3" * 32
+        self.jobs[key] = dict(inputs, id=key, state="running", created="2026-01-02T03:04:05Z",
+                              stages=[dict(label="Schematic", state="running")])
+        return self.get(key)
+
+    def cancel(self, key):
+        job = self.jobs[key]
+        job["state"] = job["stages"][0]["state"] = "cancelled"
+        return self.get(key)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, type=int)
     args = parser.parse_args()
+    studio_http.ASSETS = ROOT / "src/agent_ee/studio_assets"
     with tempfile.TemporaryDirectory(prefix="studio-ui-") as root:
-        site = prepare(Path(root))
-        handler = partial(SimpleHTTPRequestHandler, directory=str(site))
-        with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
+        with studio_http.serve(Fixture(Path(root)), args.port) as server:
+            server.prefix = "/fixture/"
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             server.serve_forever()
 

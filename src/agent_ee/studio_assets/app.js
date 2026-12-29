@@ -235,14 +235,41 @@ $('use-example').onclick = () => {
   updateDesign();
   $('requirements').focus();
 };
-$('save-brief').onclick = () => {
-  const blob = new Blob([$('requirements').value], { type: 'text/plain;charset=utf-8' });
+function save(blob, filename) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'REQUIREMENTS.md';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-};
+}
+
+$('save-brief').onclick = () => save(new Blob([$('requirements').value],
+  { type: 'text/plain;charset=utf-8' }), 'REQUIREMENTS.md');
+
+// The server checks the file again on every download. Handle a changed or
+// missing file here so its error response can never masquerade as a ZIP.
+document.addEventListener('click', async (event) => {
+  const link = event.target.closest('a[download]');
+  if (!link || !link.href) return;
+  event.preventDefault();
+  if (link.hasAttribute('aria-busy')) return;
+  const filename = link.download;
+  link.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(link.href, { cache: 'no-store', signal: AbortSignal.timeout(120000) });
+    if (!response.ok) {
+      const error = await response.json();
+      dialog('Download unavailable', element('p', error.error || 'Could not download ' + filename + '.'));
+      return;
+    }
+    save(await response.blob(), filename);
+    live('Downloaded ' + filename);
+  } catch {
+    dialog('Download unavailable', element('p', 'Could not download ' + filename + '. Check the local server, then retry.'));
+  } finally {
+    link.removeAttribute('aria-busy');
+  }
+});
 $('choose').onclick = () => $('import').click();
 $('import').onchange = async () => {
   const file = $('import').files[0];
