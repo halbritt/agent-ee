@@ -65,6 +65,13 @@ class BundledRouter(unittest.TestCase):
             self.assertEqual(module.child_argv(self.router)[:2], ['/usr/bin/python3', '-I'])
             self.assertTrue(module.child_argv(self.base)[0].endswith('/.venv-krt/bin/python'))
 
+    def test_built_bundle_wins_over_a_stale_opt_install(self):
+        stale = self.base / 'sandbox'
+        stale.mkdir()
+        self.assertEqual(router.resolve_kicad_route_checkout(), self.router)
+        self.engine.unlink()
+        self.assertEqual(router.resolve_kicad_route_checkout(), stale)
+
     def test_no_mixing_with_external_or_sandbox_engine(self):
         external = self.base / 'external'
         os.environ['AGENT_EE_KICAD_ROUTE_CHECKOUT'] = str(external)

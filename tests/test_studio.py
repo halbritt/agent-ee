@@ -250,11 +250,29 @@ class StudioCase(unittest.TestCase):
             self.assertEqual(harnesses.executable_for('codex'), str(binary))
             self.assertIn('AGENT_EE_CODEX_BINARY', studio.prose_unavailable(studio_job.DEFAULT_AUTHOR))
             binary.with_name('codex-code-mode-host').touch()
+            self.assertIn('AGENT_EE_CODEX_BINARY', studio.prose_unavailable(studio_job.DEFAULT_AUTHOR))
+            binary.with_name('codex-code-mode-host').chmod(0o755)
             self.assertIn('codex login', studio.prose_unavailable(studio_job.DEFAULT_AUTHOR))
             (self.root / 'auth.json').touch()
             self.assertEqual(studio.prose_unavailable(studio_job.DEFAULT_AUTHOR), '')
             with patch.dict(os.environ, {'AGENT_EE_CODEX_AUTH_HOME': '/elsewhere'}):
                 self.assertEqual(harnesses.codex_auth_home(), Path('/elsewhere'))
+
+    def test_subscription_path_symlink_uses_the_native_tool_directory(self):
+        program = self.root / 'cli with spaces/codex'
+        program.parent.mkdir()
+        program.write_bytes(b'\x7fELF')
+        host = program.with_name('codex-code-mode-host')
+        host.touch()
+        host.chmod(0o755)
+        program.chmod(0o755)
+        (self.root / 'codex').symlink_to(program)
+        (self.root / 'auth.json').touch()
+        env = {'PATH': str(self.root), 'CODEX_HOME': os.path.relpath(self.root)}
+        with patch.dict(os.environ, env, clear=True), patch.object(Path, 'home', return_value=self.root):
+            self.assertEqual(harnesses.executable_for('codex'), str(program))
+            self.assertEqual(harnesses.codex_auth_home(), self.root)
+            self.assertEqual(studio.prose_unavailable(studio_job.DEFAULT_AUTHOR), '')
 
     def test_cli_rejects_invalid_port_and_starter_inputs(self):
         with patch('sys.stderr'):

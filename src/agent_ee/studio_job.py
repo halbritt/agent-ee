@@ -201,6 +201,11 @@ def run_worker(root, inputs, author, cancel, on_event, tick):
     env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
     cmd = [sys.executable, '-P', '-B', '-m', 'agent_ee.studio_job', str(root)]
     if author and inputs['mode'] == 'prose':
+        # Resolve relative overrides before the worker switches to the project directory.
+        from .harnesses import codex_auth_home, executable_for
+        env['AGENT_EE_CODEX_AUTH_HOME'] = str(codex_auth_home())
+        if binary := executable_for('codex'):
+            env['AGENT_EE_CODEX_BINARY'] = binary
         cmd.append(author)
     intent = native_run.Intent('studio', cmd, isolation='host', cwd=root, env=env,
                                stdin=json.dumps(inputs, allow_nan=False), timeout=DEADLINE_S,

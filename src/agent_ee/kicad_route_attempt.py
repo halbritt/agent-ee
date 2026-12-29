@@ -281,7 +281,7 @@ def _agent_ee_repo_root():
 
 
 def resolve_kicad_route_checkout(explicit=None):
-    """Use a requested router, the sandbox mount, or the built-in engine.
+    """Use a requested router, the built-in engine or the sandbox mount.
 
     Developers with an unbuilt source tree can still use a sibling checkout.
     Never combine a bundled bridge with a binary found in another checkout.
@@ -291,13 +291,13 @@ def resolve_kicad_route_checkout(explicit=None):
     env = os.environ.get('AGENT_EE_KICAD_ROUTE_CHECKOUT', '').strip()
     if env:
         return Path(env).expanduser()
-    sandbox_checkout = Path(SANDBOX['checkout'])
-    if sandbox_checkout.is_dir():
-        return sandbox_checkout
     repo_root = _agent_ee_repo_root()
     native = repo_root / 'crates/kicad-route'
     if (native / 'rust-engine/target/release/kicad-route-engine').is_file():
         return native
+    sandbox_checkout = Path(SANDBOX['checkout'])
+    if sandbox_checkout.is_dir():
+        return sandbox_checkout
     main_root = _git_main_repo_root(repo_root)
     for base in (repo_root, main_root):
         sibling = base.parent / 'kicad-route'

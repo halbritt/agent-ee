@@ -5,11 +5,10 @@ from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 import fcntl
-import importlib.metadata
+import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sys
 import tempfile
 import threading
@@ -57,11 +56,47 @@ def prose_unavailable(author):
     if not binary or not os.access(binary, os.X_OK) or not Path(binary).is_file():
         return 'Install the native Codex CLI to generate from a brief.'
     with open(binary, 'rb') as program:
-        if program.read(4) != b'\x7fELF' or not Path(binary).resolve().with_name('codex-code-mode-host').is_file():
+        host = Path(binary).resolve().with_name('codex-code-mode-host')
+        if program.read(4) != b'\x7fELF' or not host.is_file() or not os.access(host, os.X_OK):
             return 'Set AGENT_EE_CODEX_BINARY to the native Codex executable beside codex-code-mode-host.'
     if not (harnesses.codex_auth_home() / 'auth.json').is_file():
         return 'Use codex login with a ChatGPT subscription before starting a brief.'
     return ''
+
+
+def _sandbox_tools():
+    """Run imports and resolve programs in the same environment as the board tools."""
+    probe = '''
+import importlib, json, shutil
+tools = {name: shutil.which(name) for name in ('ngspice', 'kicad-cli', 'pdftoppm')}
+for module in ('numpy', 'scipy', 'pcbnew'):
+    try:
+        lib = importlib.import_module(module)
+        if module == 'scipy':
+            from scipy.optimize import milp
+        tools[module] = lib.GetBuildVersion() if module == 'pcbnew' else lib.__version__
+    except Exception as exc:
+        tools[module + '_error'] = str(exc)
+print(json.dumps(tools))
+'''
+    with tempfile.TemporaryDirectory(prefix='studio-probe-') as tmp:
+        folder = Path(tmp)
+        (folder / 'empty').mkdir()
+        test = native_run.run(native_run.Intent('studio_probe', ['/usr/bin/python3', '-I', '-B', '-c', probe],
+                                               timeout=30), inputs=folder / 'empty', work=folder / 'work')
+        if test.get('exit_code') != 0 or test['execution'] != 'ok':
+            lines = test.stderr.decode(errors='replace').strip().splitlines()
+            raise ValueError(lines[-1][:250] if lines else test['execution'])
+        return json.loads(test.stdout)
+
+
+def _open_browser(url):
+    try:
+        if webbrowser.open(url):
+            return
+    except (OSError, webbrowser.Error):
+        pass
+    print('Open the link above in a browser.', file=sys.stderr)
 
 
 def toolchain():
@@ -72,6 +107,10 @@ def toolchain():
     checks = tool_report(True, resolve_kicad_route_checkout())['prerequisites']
     rows = []
     missing = []
+    try:
+        sandbox, sandbox_error = _sandbox_tools(), ''
+    except (ValueError, OSError) as exc:
+        sandbox, sandbox_error = {}, str(exc)
 
     def add(name, ok, version, help_text, *, required=True):
         if not ok and required:
@@ -100,27 +139,23 @@ def toolchain():
         if name == 'python3':
             ok = ok and sys.version_info >= (3, 12)
         error = check.get('error') or '; '.join(check.get('problems', []))
-        if name == 'bwrap' and ok:
-            with tempfile.TemporaryDirectory(prefix='studio-probe-') as tmp:
-                folder = Path(tmp)
-                (folder / 'empty').mkdir()
-                try:
-                    test = native_run.run(native_run.Intent('studio-probe', ['/usr/bin/true'], timeout=10),
-                                          inputs=folder / 'empty', work=folder / 'work')
-                    ok = test.get('exit_code') == 0
-                except (ValueError, OSError) as exc:
-                    ok, error = False, str(exc)
+        if name == 'bwrap' and not sandbox:
+            ok, error = False, sandbox_error
+        if name in ('kicad-cli', 'ngspice') and ok and sandbox:
+            inside = sandbox.get(name)
+            if not inside or Path(inside).resolve() != Path(check['path']).resolve():
+                ok, error = False, 'The sandbox must find the same executable as your terminal.'
+        if name == 'pcbnew' and sandbox and version != sandbox.get('pcbnew'):
+            ok, error = False, sandbox.get('pcbnew_error', 'KiCad Python versions differ inside the sandbox.')
         add(name, ok, version, f'{hint} {error}'.strip())
     libraries = Path('/usr/share/kicad')
     for name, package in [('symbols', 'kicad-symbols'), ('footprints', 'kicad-footprints'), ('3dmodels', 'kicad-packages3d')]:
         add(f'KiCad {name}', (libraries / name).is_dir(), '', f'Install {package}.')
     for package in ('numpy', 'scipy'):
-        try:
-            version = importlib.metadata.version(package)
-        except importlib.metadata.PackageNotFoundError:
-            version = ''
-        add(package, version, version, f'Install python3-{package} for placement.')
-    add('pdftoppm', shutil.which('pdftoppm'), '', 'Install poppler-utils for schematic and copper previews.',
+        version = sandbox.get(package, '')
+        detail = sandbox.get(package + '_error', 'Check the sandbox.' if not sandbox else '')
+        add(package, version, version, f'Install python3-{package} for placement. {detail}'.strip())
+    add('pdftoppm', sandbox.get('pdftoppm'), '', 'Install poppler-utils for schematic and copper previews.',
         required=False)
     return rows, missing
 
@@ -364,10 +399,7 @@ def execute(args):
             print(f'Agent-ee Studio   {server.url}\nWorkspace         {workspace.root}\n'
                   'Keep this URL private. Press Ctrl-C to stop.', flush=True)
             if not args.no_browser:
-                try:
-                    webbrowser.open(server.url)
-                except (OSError, webbrowser.Error) as exc:
-                    print(f'Browser unavailable ({exc}). Open the link above.', file=sys.stderr)
+                threading.Thread(target=_open_browser, args=(server.url,), daemon=True).start()
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

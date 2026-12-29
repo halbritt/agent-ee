@@ -37,13 +37,14 @@ def executable_for(harness):
             native = Path.home() / relative
             if native.is_file():
                 return str(native.resolve())
-    return shutil.which(harness)
+    executable = shutil.which(harness)
+    return str(Path(executable).resolve()) if harness == 'codex' and executable else executable
 
 
 def codex_auth_home():
     """Use the operator's selected subscription profile, including custom CODEX_HOME."""
     home = os.environ.get('AGENT_EE_CODEX_AUTH_HOME') or os.environ.get('CODEX_HOME') or Path.home() / '.codex'
-    return Path(home).expanduser()
+    return Path(home).expanduser().resolve()
 
 
 class StreamIdleTimeout(RuntimeError):
@@ -249,7 +250,9 @@ def native_call(run_dir, label, definition, prompt, schema, timeout, *, cancella
         if not executable or not Path(executable).is_file():
             record['error'] = 'native executable unavailable; no fallback attempted'
             return record, None
-        if Path(executable).read_bytes()[:4] != b'\x7fELF':
+        with Path(executable).open('rb') as program:
+            native_binary = program.read(4) == b'\x7fELF'
+        if not native_binary:
             record['error'] = 'native ELF binary required; set AGENT_EE_' + harness.upper() + '_BINARY (host wrappers refused)'
             return record, None
         if harness == 'codex':
@@ -293,8 +296,8 @@ def native_call(run_dir, label, definition, prompt, schema, timeout, *, cancella
             return record, None
         mounts = [(executable, '/reviewer'), *evidence_mounts(run_dir, label), *extra_mounts]
         if harness == 'codex' and tools:
-            host = Path(executable).parent / 'codex-code-mode-host'
-            if not host.is_file():
+            host = Path(executable).resolve().with_name('codex-code-mode-host')
+            if not host.is_file() or not os.access(host, os.X_OK):
                 record['error'] = 'Codex tool host unavailable beside binary'
                 return record, None
             mounts += [(host, '/codex-code-mode-host')]
