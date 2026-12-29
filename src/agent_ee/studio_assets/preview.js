@@ -10,11 +10,16 @@ const labels = {
 let selected, controller, controls;
 const zoom = (factor) => controls?.zoom(factor);
 const fit = () => controls?.fit();
+export const snapshot = () => controls?.snapshot?.();
 $('zoom-out').onclick = () => zoom(.8);
 $('zoom-in').onclick = () => zoom(1.25);
 $('fit-view').onclick = fit;
 $('viewport').onkeydown = (event) => {
-  if (event.key === 'f' || event.key === 'F') fit();
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+  if (move) {
+    if (!controls?.move(...move)) return;
+  } else if (event.key === 'f' || event.key === 'F') fit();
   else if (event.key === '+' || event.key === '=') zoom(1.25);
   else if (event.key === '-') zoom(.8);
   else return;
@@ -49,8 +54,10 @@ async function picture(view, signal) {
   signal.throwIfAborted();
   let scale = 1, x = 0, y = 0, drag;
   function paint() {
-    const limitX = (scale - 1) * scene.clientWidth / 2;
-    const limitY = (scale - 1) * scene.clientHeight / 2;
+    const w = scene.clientWidth, h = scene.clientHeight;
+    const ratio = Math.min(w / image.naturalWidth, h / image.naturalHeight) * scale;
+    const limitX = Math.max(0, image.naturalWidth * ratio - w) / 2;
+    const limitY = Math.max(0, image.naturalHeight * ratio - h) / 2;
     x = Math.max(-limitX, Math.min(limitX, x));
     y = Math.max(-limitY, Math.min(limitY, y));
     image.classList.toggle('zoomed', scale > 1);
@@ -73,14 +80,25 @@ async function picture(view, signal) {
   };
   image.onlostpointercapture = () => { drag = undefined; };
   image.ondblclick = () => zoom(scale > 1 ? 0 : 2);
+  function move(dx, dy) {
+    if (scale <= 1) return false;
+    x -= dx * 40;
+    y -= dy * 40;
+    paint();
+    return true;
+  }
   scene.append(image);
-  return { zoom, fit: () => zoom(0) };
+  const observer = new ResizeObserver(paint);
+  observer.observe(scene);
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  return { zoom, move, fit: () => zoom(0) };
 }
 
 function reset() {
   controller?.abort();
   scene.replaceChildren();
   controls = undefined;
+  $('snapshot').hidden = true;
   for (const id of ['zoom-in', 'zoom-out', 'fit-view']) $(id).disabled = true;
   $('guide').textContent = '';
   $('media').dataset.ready = 'false';
@@ -116,6 +134,7 @@ async function inspect(view) {
     }
     if (signal.aborted) return;
     controls = viewer;
+    $('snapshot').hidden = !model;
     status.hidden = true;
     $('guide').textContent = model ? 'Drag to orbit · Scroll to zoom · Right-drag to pan'
       : view.key.startsWith('copper') ? 'Board coordinates, viewed from above' : 'Zoom in, then drag to pan';

@@ -110,5 +110,14 @@ export async function display(container, url, signal, fail) {
     renderer.dispose();
     renderer.forceContextLoss();
   }, { once: true });
-  return { fit, zoom };
+  function move(dx, dy) {
+    if (dx) controls.rotateLeft(-dx * Math.PI / 12);
+    if (dy) controls.rotateUp(-dy * Math.PI / 12);
+    return true;
+  }
+  function snapshot() {
+    renderer.render(scene, camera);
+    return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  }
+  return { fit, zoom, move, snapshot };
 }

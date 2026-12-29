@@ -67,9 +67,18 @@ function linkTo(file, compact = false) {
 }
 
 function overview(job, output, files, checks) {
-  const { models, metrics = [], warnings = [] } = output;
+  const { models, metrics = [], warnings = [], physical_obligations: pending = [] } = output;
   const section = $('summary');
   section.replaceChildren();
+  const unresolved = output.intent?.requirements?.filter((r) => r.unresolved?.length).length || 0;
+  if (unresolved) {
+    const link = element('button', unresolved + (unresolved === 1 ? ' unresolved requirement' : ' unresolved requirements'), 'attention');
+    link.onclick = () => {
+      select('inputs');
+      tab('inputs').focus();
+    };
+    section.append(link);
+  }
   const zips = files.filter((f) => f.file.toLowerCase().endsWith('.zip'));
   if (zips.length) {
     const actions = element('div', '', 'archives');
@@ -78,8 +87,11 @@ function overview(job, output, files, checks) {
   }
   if (metrics.length) section.append(metricList(metrics));
   const open = checks.filter((check) => check.state !== 'pass').length;
-  if (open) {
-    const link = element('button', open + (open === 1 ? ' check needs review' : ' checks need review'), 'attention');
+  if (open || pending.length) {
+    const messages = [];
+    if (open) messages.push(open + (open === 1 ? ' check needs review' : ' checks need review'));
+    if (pending.length) messages.push(pending.length + (pending.length === 1 ? ' physical check pending' : ' physical checks pending'));
+    const link = element('button', messages.join(' · '), 'attention');
     link.onclick = () => {
       select('checks');
       tab('checks').focus();
@@ -195,7 +207,7 @@ function nativeReport(file, kind, coordinates) {
   return details;
 }
 
-function checkList(checks, files, coordinates) {
+function checkList(checks, files, coordinates, pending = []) {
   const labels = { pass: 'Passed', fail: 'Failed', warning: 'Warning', unknown: 'Unknown' };
   $('checks').replaceChildren();
   for (const check of checks) {
@@ -213,6 +225,17 @@ function checkList(checks, files, coordinates) {
   }
   const report = files.find((item) => item.file === 'checks.txt');
   if (report) $('checks').append(linkTo(report));
+  if (pending.length) {
+    const section = element('section', '', 'physical');
+    section.append(element('h2', 'Physical checks to plan'));
+    for (const test of pending) {
+      const row = element('div', '', 'check');
+      row.append(element('strong', test.criterion || test.id), element('span', 'Pending', 'state'));
+      if (test.procedure) row.append(element('p', test.procedure));
+      section.append(row);
+    }
+    $('checks').append(section);
+  }
 }
 
 function fileList(files) {
@@ -310,9 +333,38 @@ function partsList(bom) {
 }
 
 function inputs(job, starter) {
-  $('inputs').replaceChildren(element('h2', job.mode === 'prose' ? 'Design brief' : starter.title));
+  const intent = job.output?.intent;
+  const panel = $('inputs');
+  panel.replaceChildren(element('h2', job.mode === 'prose' ? 'Design brief' : starter.title));
   if (job.mode === 'prose') {
-    $('inputs').append(element('p', job.requirements, 'brief'));
+    const brief = element('p', job.requirements, 'brief');
+    if (!intent) {
+      panel.append(brief);
+      return;
+    }
+    const original = element('details', '', 'native');
+    original.append(element('summary', 'Original text'), brief);
+    panel.append(original);
+    if (intent.requirements?.length) {
+      panel.append(element('p', 'Quotes link requirements to design fields. Check the circuit separately for electrical correctness.'));
+      for (const requirement of intent.requirements) {
+        const row = element('details', '', 'requirement');
+        row.append(element('summary', requirement.text));
+        for (const path of requirement.fields || []) row.append(element('code', path));
+        for (const detail of requirement.unresolved || []) {
+          row.open = true;
+          row.append(element('p', 'Unresolved · ' + detail, 'warning'));
+        }
+        if (!row.querySelector('code, p')) row.append(element('p', 'No design field linked.'));
+        panel.append(row);
+      }
+    }
+    if (intent.choices?.length) {
+      const choices = element('details', '', 'native');
+      choices.append(element('summary', 'Choices made during generation (' + intent.choices.length + ')'));
+      for (const choice of intent.choices) choices.append(element('p', choice));
+      panel.append(choices);
+    }
     return;
   }
   const fields = starter.fields.map(({ id, label, unit, options }) => {
@@ -326,14 +378,12 @@ function inputs(job, starter) {
 let previous;
 export function renderReport(job, starter, fresh) {
   $('results').hidden = false;
-  if (fresh) {
-    inputs(job, starter);
-    select('summary');
-  }
+  if (fresh) select('summary');
   // Suppress duplicate DOM updates from the status poll during a build.
   const key = JSON.stringify([job.state, job.output]);
   if (!fresh && previous === key) return;
   previous = key;
+  if (fresh || job.output?.intent) inputs(job, starter);
   const output = job.output || {};
   const { checks = [], files = [], bom = [] } = output;
   const signal = output.response;
@@ -346,7 +396,7 @@ export function renderReport(job, starter, fresh) {
   tab('parts').hidden = !showParts;
   tab('files').textContent = files.length ? 'Files (' + files.length + ')' : 'Files';
   overview(job, output, files, checks);
-  checkList(checks, files, output.erc_coordinates);
+  checkList(checks, files, output.erc_coordinates, output.physical_obligations);
   partsList(bom);
   fileList(files);
 }
