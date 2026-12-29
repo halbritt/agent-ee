@@ -6,12 +6,39 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from agent_ee import build_workflow, retained_run, studio_intent
+from agent_ee import build_workflow, checks, native_run, retained_run, studio_intent
 from agent_ee.storage import read_json
 from tests.toolchain import require_toolchain
 
 
 class NativeStarterTests(unittest.TestCase):
+    def test_transient_time_units_across_the_parameter_range(self):
+        require_toolchain(native=True, tools=('ngspice',))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for r, c in ((100, 1), (1592, 100), (1_000_000, 1000)):
+            with self.subTest(ohms=r, nanofarads=c):
+                design = studio_intent.starter_design(dict(resistance_ohm=r, capacitance_nf=c))
+                components = {}
+                for ref, part in design['parts'].items():
+                    lib, symbol = part['lib_id'].split(':')
+                    components[ref] = dict(libsource=dict(lib=lib, part=symbol), value=part['value'], dnp=False)
+                params = dict(design['rc_transient'], ground_net=design['ground'])
+                deck, *_, wanted = checks.build_deck(dict(nets=design['nets'], components=components), params)
+                inputs, work = root / f'in-{r}', root / f'out-{r}'
+                inputs.mkdir()
+                (inputs / 'deck.cir').write_text(deck)
+                (inputs / 'control.sp').write_text(
+                    '* RC time unit check\n.control\nsource /candidate/deck.cir\n'
+                    'run\nwrite /work/result.raw\nquit\n.endc\n.end\n')
+                command = ['ngspice', '-n', '-b', '-o', '/work/ngspice.log', '/candidate/control.sp']
+                execution = native_run.run(native_run.Intent('check', command, timeout=60),
+                                           inputs=inputs, work=work)
+                self.assertEqual(execution['execution'], 'ok', execution)
+                measured, failures, _ = checks.analyze_sim(work, wanted)
+                self.assertFalse(failures)
+                self.assertAlmostEqual(measured['one_tau']['measured'], 0.63212, delta=.003)
+                self.assertAlmostEqual(measured['five_tau']['measured'], 0.99326, delta=.001)
+
     def test_offline_rc_starter_produces_checked_kicad_and_hand_assembly_files(self):
         require_toolchain(native=True)
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
