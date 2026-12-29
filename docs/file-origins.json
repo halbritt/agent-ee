@@ -2290,13 +2290,14 @@
       "paths": [
         "src/agent_ee/fab_profile.py",
         "src/agent_ee/studio_render.py",
+        "tests/studio/installed.py",
         "tests/test_studio_render.py"
       ],
       "kind": "owned-source",
       "origins": [
         "AE"
       ],
-      "reviewed": "Original format-validation code or documentation. PDF header markers and schematic node names describe parsing, rather than embedding a third-party document or design."
+      "reviewed": "Original file format checks. PDF header markers and schematic node names are parser inputs. No third-party document or design is embedded."
     },
     {
       "paths": [

@@ -1,0 +1,183 @@
+"""Exercise the installed launcher, a real offline build and its downloads in Chromium.
+
+Run with a Python that has Playwright and an installed Chromium browser. The app
+itself uses the system Python declared in its launcher. Pass an extracted bundle
+and a fresh output directory. Use --open to inspect an existing starter instead.
+"""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+from urllib.parse import urlsplit
+import zipfile
+
+from playwright.sync_api import expect, sync_playwright
+
+
+@contextmanager
+def launch(app, output, existing):
+    # Keep the usual host and home, but a checkout override must never mask a
+    # missing installation component. No model is enabled for this check.
+    env = {key: value for key, value in os.environ.items() if key not in (
+        'PYTHONPATH', 'AGENT_EE_RUST_PLANNER', 'AGENT_EE_KICAD_ROUTE_CHECKOUT')}
+    argv = [str(app / 'studio'), '--no-browser', '--workspace', str(output / 'New designs')]
+    if existing:
+        argv += ['--open', str(existing)]
+    with subprocess.Popen(argv, cwd=output, stdout=subprocess.PIPE, text=True, env=env) as server:
+        try:
+            line = server.stdout.readline().strip()
+            if not line.startswith('Agent-ee Studio ') or 'http://127.0.0.1:' not in line:
+                raise RuntimeError('Studio did not print a local link.')
+            yield line.split()[-1]
+        finally:
+            if server.poll() is None:
+                server.send_signal(signal.SIGINT)
+                try:
+                    server.wait(30)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+                    raise
+
+
+def download(page, locator):
+    with page.expect_download() as pending:
+        locator.click()
+    result = pending.value
+    assert result.suggested_filename == locator.get_attribute('download')
+    return result.path().read_bytes()
+
+
+def verify_files(page, project):
+    page.locator('[data-tab="files"]').click()
+    files = project['output']['files']
+    data = {}
+    for entry in files:
+        name = entry['file']
+        link = page.locator(f'#files a[download="{name}"]')
+        result = download(page, link)
+        assert len(result) == entry['bytes'] and hashlib.sha256(result).hexdigest() == entry['sha256'], name
+        data[name] = result
+        if name.endswith('.zip'):
+            with zipfile.ZipFile(io.BytesIO(result)) as package:
+                assert package.testzip() is None
+                paths = [Path(p) for p in package.namelist()]
+                assert all(not p.is_absolute() and '..' not in p.parts for p in paths)
+                if name == 'kicad-project.zip':
+                    assert {'.kicad_pro', '.kicad_sch', '.kicad_pcb', '.step'} <= {p.suffix.lower() for p in paths}
+    required = {'kicad-project.zip', 'manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv',
+                'drc.json', 'erc.json', 'checks.txt', 'design.json', 'versions.txt', 'schematic.pdf',
+                'board.glb', 'nets.json', 'response.csv'}
+    assert required <= data.keys(), sorted(required - data.keys())
+    assert data['board.glb'].startswith(b'glTF')
+    assert data['schematic.pdf'].startswith(b'%PDF-')
+    assert json.loads(data['drc.json'])['unconnected_items'] == []
+    print(f'Checked all {len(files)} downloads against their saved hashes.', flush=True)
+    return data
+
+
+def inspect(page, project, output):
+    def shot(name):
+        assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1'), name
+        page.screenshot(path=output / (name + '.png'), full_page=True)
+
+    def view(name):
+        page.locator(f'[data-view="{name}"]').click()
+        page.locator('#media[data-ready=true]').wait_for()
+
+    page.locator('#media[data-ready=true]').wait_for()
+    for name in ('perspective', 'front', 'back', 'schematic', 'copper_front', 'copper_back'):
+        view(name)
+        assert page.locator('#scene img').evaluate('e => e.complete && e.naturalWidth > 100')
+        shot(name)
+    view('model')
+    page.locator('#scene canvas').wait_for()
+    page.locator('#viewport').press('ArrowRight')
+    page.locator('#viewport').press('+')
+    picture = download(page, page.locator('#snapshot'))
+    assert picture.startswith(b'\x89PNG')
+    (output / 'snapshot.png').write_bytes(picture)
+    shot('model')
+    view('nets')
+    metrics = {row['label']: row['value'] for row in project['output']['metrics']}
+    length = float(page.locator('#net-length').inner_text().split()[0])
+    assert f'{length:.2f} mm' == metrics['Track length']
+    assert page.locator('#net-vias').inner_text() == str(metrics['Vias'])
+    page.locator('#net-search').fill('R1')
+    expect(page.locator('#net-note')).to_contain_text('R1')
+    page.locator('#net-layers button').last.click()
+    expect(page.locator('#net-note')).to_contain_text('hidden layers')
+    shot('selected-net')
+    page.locator('#net-reset').click()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    shot('nets-phone')
+    page.set_viewport_size({'width': 1440, 'height': 960})
+    for tab in ('parts', 'signal', 'checks', 'inputs'):
+        page.locator(f'[data-tab="{tab}"]').click()
+        shot(tab)
+    page.locator('[data-tab="signal"]').click()
+    page.locator('.trace svg').wait_for()
+    data = verify_files(page, project)
+    shot('files')
+    return data
+
+
+def exercise(app, output, existing):
+    output.mkdir(mode=0o700, parents=True)
+    release = json.loads((app / 'RELEASE.json').read_text())
+    errors, external = [], []
+    with launch(app, output, existing) as url, sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        print('Chromium', browser.version, 'agent-ee', release['version'], release['commit'], flush=True)
+        page = browser.new_page(viewport={'width': 1440, 'height': 960}, reduced_motion='reduce')
+        page.set_default_timeout(60000)
+        expect.set_options(timeout=60000)
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('request', lambda req: external.append(urlsplit(req.url).hostname)
+                if urlsplit(req.url).scheme in ('http', 'https') and urlsplit(req.url).netloc != urlsplit(url).netloc
+                else None)
+        page.goto(url)
+        if not existing:
+            page.locator('#drawing svg').wait_for()
+            page.locator('#tools').click()
+            page.locator('dialog[open]').wait_for()
+            page.screenshot(path=output / 'toolchain.png', full_page=True)
+            page.keyboard.press('Escape')
+            expect(page.locator('#start')).to_be_enabled()
+            page.locator('#name').fill('Signal filter')
+            page.screenshot(path=output / 'starter.png', full_page=True)
+            page.locator('#start').click()
+            page.locator('#cancel').wait_for()
+            page.screenshot(path=output / 'building.png', full_page=True)
+        page.locator('#edit').wait_for(timeout=3_630_000)
+        root = existing or (output / 'New designs' / urlsplit(page.url).fragment.split('/')[-1])
+        project = json.loads((root / 'project.json').read_text())
+        if project['state'] != 'complete':
+            raise AssertionError(project.get('error', project['state']))
+        print('Inspecting', root, flush=True)
+        data = inspect(page, project, output)
+        if not existing:
+            for key in ('commit', 'kicad_route'):
+                assert release[key] in data['versions.txt'].decode(), key
+        page.reload()
+        page.locator('#media[data-ready=true]').wait_for()
+        page.locator('#edit').click()
+        page.locator('#drawing svg').wait_for()
+        assert not external, external
+        assert not errors, errors
+        browser.close()
+    print('The board reopened after refresh and the page made only local requests.', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('app', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--open', type=Path, dest='existing')
+    args = parser.parse_args()
+    exercise(args.app.resolve(), args.output.resolve(), args.existing and args.existing.resolve())

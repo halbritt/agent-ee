@@ -3,6 +3,30 @@
 ## Overview
 This document describes the layout and runner of the end-to-end tests under `tests/e2e/`, written during the general-tool architecture work (`AGENTEE-571`..`577`, findings `F-01`..`F-04`, `F-09`). Most of them run on temporary directories and synthetic fixtures; they are not board runs and say nothing about board quality. The rest of the suite is under `tests/`, and the [nightly suite](docs/nightly-full-suite.md) runs all of it.
 
+## Studio in a browser
+
+The offline release check uses an extracted Linux bundle with an installed
+KiCad toolchain and a separate Python environment with Playwright and Chromium.
+Run it from the repository root with paths to the bundle and a new output folder.
+The installed application uses its own launcher and system Python.
+
+```sh
+python tests/studio/installed.py "$HOME/Downloads/agent-ee-0.2.0rc1-linux-x86_64" "$HOME/studio-test"
+```
+
+On the shared host, run it through `mise run host:exec -- --timeout 75m --`
+with the path to that Python. The test builds the default filter in Chromium,
+checks every download against the run, opens the native views and the interactive
+model, matches net totals to saved board measurements, and checks a reload.
+It leaves the project and screenshots inside the output directory. Pass
+`--open path/to/finished-starter` to inspect a saved run without rebuilding it.
+The check never enables a subscription.
+
+For visual layout tests with fixed states, use
+`uipass run --manifest tests/studio/uipass.yaml --output DIR` with a new output
+directory. Those screenshots include synthetic states such as missing tools and
+an interrupted build. They cannot verify an installation or qualify a board.
+
 ## Unified Test Runner
 The test suite can be run via its mise task, pytest or the provided runner script:
 
