@@ -13,7 +13,8 @@ it mandatory.
 ```
 
 - Params require `netlist_check`, the ID of an earlier `netlist` check. Optional
-  `bom_variant`, `assembly_exclusion`, `copper_features` and `probe_manifest` use the same validation
+  `hand_assembly` names a complete [hand assembly manifest](fab-export.md#hand-assembly).
+  Supplier options `bom_variant`, `assembly_exclusion`, `copper_features` and `probe_manifest` use the same validation
   and evidence as `fab_export`; optional `model_libraries` maps stock variables to
   captured model receipts for `fab_consistency`. Unknown keys, layer and output
   overrides are refused. Model receipts and the probe declaration's source closure

@@ -10,7 +10,8 @@ price queries, and it does not place an order.
 
 ## Parameters and coverage
 
-Parameters are `{"netlist_check": "<id>"}` plus an optional
+Parameters are `{"netlist_check": "<id>"}` plus either the
+[hand assembly declaration](#hand-assembly) or supplier options including an optional
 `"assembly_exclusion": "JLCPCB_Assembly=not_assembled"` (see
 [assembly exclusions](#assembly-exclusions)) and an optional
 `"bom_variant": "<name>"` (see [BOM variant](#bom-variant)).
@@ -50,6 +51,21 @@ rules or disagreeing markers remain refused. This does not admit native
 schematic exclusion flags; the symbol remains netlisted and in the schematic
 BOM. The original single-pad `TestPoint_Pad_D1.5mm` fixture verifies native
 connectivity and a passing consistency gate.
+
+## Hand assembly
+
+An export with `"hand_assembly": "parts.json"` requires an earlier passing
+`parts_subset` check on the same complete hand assembly manifest and native
+netlist. The package manifest records `"assembly": "hand"`. Every declared
+physical component must be present. The mode disallows variants, assembly
+exclusions and supplier-specific purchasing fields.
+
+The hand BOM uses the usual CSV header, groups matching footprint and value
+pairs, and leaves the three purchasing columns blank. Select and check actual
+parts before buying them. The position file uses native KiCad angles. The
+[consistency check](fab-consistency.md) compares each angle with the saved board,
+along with the part identity, position and side. The BOM and position file help
+with manual assembly and carry no supplier pick-and-place claim.
 
 ## Copper features
 
@@ -171,7 +187,7 @@ malformed. The zip is byte-identical for the same zlib implementation.
 ### BOM
 
 Part bindings come from the native XML netlist of the prerequisite, never from
-the board. Power symbols (`#` references) are excluded. The symbol fields that bind a part follow AGENTEE-32: `LCSC` (`^C[1-9][0-9]*$`),
+the board. Power symbols (`#` references) are excluded. For supplier assembly, the symbol fields that bind a part follow AGENTEE-32: `LCSC` (`^C[1-9][0-9]*$`),
 `Manufacturer`, and `Partnumber` (or `PartNumber` when `Partnumber` is unset;
 two different values are refused). `Value` and `Footprint` (the full library id)
 are also required.

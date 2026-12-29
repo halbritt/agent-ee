@@ -21,6 +21,10 @@ reads these sources only:
   footprint library IDs, sides, attributes, model paths and embedded files.
 - The captured stock-model receipt for each declared `model_libraries` variable,
   and the captured library files that it lists.
+- For [hand assembly](fab-export.md#hand-assembly), the captured parts manifest
+  binds each physical reference to a value and footprint. The gate compares
+  these fields with native geometry and the BOM, rejects purchasing fields and
+  checks native CPL angles modulo 360° to within 0.000001°.
 
 Board-only mechanical admission is replayed from the captured board and sealed
 netlist: all three native exclusion attributes, no netlist path/component and

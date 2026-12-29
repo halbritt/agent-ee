@@ -127,12 +127,19 @@ def capture_cad(design, out, kicad_root):
     write_json(out / "symbol-receipts.json", receipts)
 
 
-def model_references(cad):
+def model_references(cad, *, require_step=False):
     refs = set()
     from .models3d import stock_reference
 
     for path in sorted(cad.glob("*.pretty/*.kicad_mod")):
-        for node in children(parse_sexpr(path.read_bytes()), "model"):
+        models = children(parse_sexpr(path.read_bytes()), "model")
+        if require_step and not models:
+            raise DesignError([
+                f"parts.footprint: {path.name} needs a stock STEP model for the height check"
+            ])
+        for node in models:
+            if len(node) < 2 or not isinstance(node[1], str):
+                raise DesignError([f"parts.footprint: {path.name} has a malformed model path"])
             stock = stock_reference(node[1])
             if stock is None:
                 raise DesignError(
@@ -140,6 +147,10 @@ def model_references(cad):
                         f"parts.footprint: {path.name} has unsupported model {node[1]}; capture a footprint using pinned stock models"
                     ]
                 )
+            if require_step and Path(stock[1]).suffix.lower() not in (".step", ".stp"):
+                raise DesignError([
+                    f"parts.footprint: {path.name} uses {node[1]}. The height check needs STEP models"
+                ])
             refs.add(stock[1])
     return sorted(refs)
 
@@ -264,7 +275,7 @@ def _capture_design(design, out, *, kicad_root, stock_endpoint, supplier_endpoin
 def _capture_local_models(out, kicad_root):
     """Copy just the stock models referenced by the selected footprints."""
     libraries = (kicad_root / "3dmodels").resolve()
-    for rel in model_references(out / "cad"):
+    for rel in model_references(out / "cad", require_step=True):
         source = libraries / rel
         if not source.is_file() or not source.resolve().is_relative_to(libraries):
             raise DesignError([

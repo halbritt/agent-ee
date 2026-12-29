@@ -13,8 +13,9 @@ agent-ee design compile fixtures/design-examples/i2c-sensor.json \
 agent-ee build run bundles/i2c/build-plan.json --out runs/i2c
 ```
 
-Use new output directories. Capture needs network access and local KiCad libraries
-(default `/usr/share/kicad`; override with `--kicad-root`). Its
+Use new output directories. Capture needs local KiCad libraries
+(default `/usr/share/kicad`, override with `--kicad-root`). Supplier capture
+also needs network access. [Hand assembly](#hand-assembly) works offline. The
 [footprint rule check](#footprints-against-the-boards-fabrication-rules) also
 needs `pcbnew` and `kicad-cli` in the native sandbox. Compile needs neither
 network nor a native KiCad process. Native builds need the documented
@@ -35,7 +36,8 @@ Unknown fields are refused.
 | `requirement_prefix` | 1–16 uppercase ASCII letters/digits, beginning with a letter; used for generated source requirement IDs. |
 | `intent` | One paragraph describing the design and its limits. |
 | `board` | `width_mm`, `height_mm`, `thickness_mm`, `copper_layers`, `max_component_height_mm`. |
-| `parts` | Object keyed by reference; each part has `lcsc`, `value`, `lib_id`, `footprint`, `group`, and optional `connector: {rows, columns}`, `datasheet: {url, sha256}` (see [Datasheet sources](#datasheet-sources)) and `cpl_registration` (below). Assembly type comes from the native footprint attribute. |
+| `assembly` | Omit for supplier capture. Use `"hand"` to specify parts by value and footprint for [hand assembly](#hand-assembly). |
+| `parts` | Object keyed by reference. Each part has `value`, `lib_id`, `footprint`, `group` and optional `connector: {rows, columns}` and `thickness_fit`. Supplier capture also requires `lcsc` and accepts `datasheet: {url, sha256}` (see [Datasheet sources](#datasheet-sources)) and `cpl_registration` (below). Surface mount or through hole comes from the native footprint attribute. |
 | `nets` | Object mapping each net name to a list of `REF.PIN` strings. Names have no native `/` prefix. Each net needs at least two physical terminals. |
 | `no_connects` | List of `REF.PIN` strings. Every symbol pin needs one net or a no-connect entry. |
 | `power_flags` | Unique net names that need virtual `PWR_FLAG` symbols. |
@@ -45,6 +47,7 @@ Unknown fields are refused.
 | `groups` | List of `{name, anchor, title}`. Members come from the parts' `group` fields. |
 | `plane` | `{net, layer}`; choose a declared net and `F.Cu` or `B.Cu`. |
 | `functional` | Nonempty list of `{text, witnesses}`. Each requirement needs independent topology witnesses. |
+| `rc_transient` | Optional [passive step response](#passive-step-response) checked by ngspice against the native netlist. |
 | `electrical_roles` | Authored differential-bus and off-board-control bindings for the existing bias checks; see below. Optional for existing design files; required from the `design generate` author. |
 | `bench` | Nonempty list of physical follow-ups. These remain physical obligations, separate from executable file checks. |
 | `diff_pairs` | Optional list of declared differential pairs `{positive, negative}` with optional `intra_pair_match` and `impedance`; see [Differential pairs](#differential-pairs). Omitted means no pair handling. |
@@ -52,6 +55,50 @@ Unknown fields are refused.
 | `mechanics` | Optional `{access_owners, packages}`; see below. Omitted means no declared body/access model. |
 | `markings` | Optional list of visible silkscreen labels; see Board text below. |
 | `currents` | Optional object mapping a declared net to `{current_ma}`, its continuous current in mA; see Declared currents below. Omitted means every net keeps the Default width. |
+
+## Hand assembly
+
+Set `"assembly": "hand"` on the design and omit `lcsc`, `datasheet` and
+`cpl_registration` from every part. Use footprints with stock models installed
+under the local KiCad `3dmodels` directory. Capture copies the referenced models,
+symbols and footprints and runs the footprint rule check. The compiler makes the
+models portable with `${KIPRJMOD}/3dmodels` references. No supplier service, model
+download or language model is needed to build a hand-written design this way.
+
+The Studio starter uses this mode. To change its circuit beyond the form controls,
+copy the bundle's `inputs/design.json`, edit it and run the capture, compile and
+build commands above with the edited file and fresh output directories.
+The [hand assembly BOM](fab-export.md#hand-assembly) lists what to fit by
+reference, nominal value and footprint. Choose actual parts and verify their
+ratings, tolerances, pinout and mechanical fit before assembly. Stock, supplier
+placement angles and assembly service compatibility remain unchecked.
+
+## Passive step response
+
+The optional `rc_transient` object defines an ideal source, an output and
+voltage limits at specific times. Net names use the design's spelling.
+Ground comes from `ground`. For example, the default starter has a 10 kΩ
+series resistor and 100 nF to ground, giving a nominal time constant of 1 ms.
+
+```json
+{
+  "input_net": "IN",
+  "output_net": "OUT",
+  "step_v": 1,
+  "stop_ms": 6,
+  "measurements": [
+    {"name": "one_tau", "at_ms": 1, "min": 0.62, "max": 0.64},
+    {"name": "five_tau", "at_ms": 5, "min": 0.99, "max": 1.00}
+  ]
+}
+```
+
+The build derives the ngspice circuit from the exported native XML netlist.
+The source rises from 0 V to `step_v` in 1 ns. The check accepts supported
+passive R, L and C symbols with plain SPICE values and ignores connectors and
+virtual power symbols. Each measurement needs a unique name, a positive time
+through `stop_ms` and finite voltage bounds. The simulated output has no external
+load. Check the real source, load and component tolerances on the bench.
 
 ## Electrical roles
 
@@ -499,7 +546,7 @@ witness never proves omitted behavior.
 
 ## Capture and compilation
 
-Capture downloads exact JLC stock responses, datasheets, supplier component
+Supplier capture downloads exact JLC stock responses, datasheets, supplier component
 records and models. [Datasheet sources](#datasheet-sources) gives the order of
 datasheet sources, the optional declared source, and the refusal for a part
 without a complete PDF. Partial captures remain on disk after failure; each

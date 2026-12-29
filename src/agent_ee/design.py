@@ -736,6 +736,8 @@ def validate(design, captures=None, *, cad_only=False):
                 validate_sim_params(dict(rc, ground_net=design["ground"]))
             except CheckError as exc:
                 fail("rc_transient", str(exc))
+            except OverflowError:
+                fail("rc_transient", "use finite simulation values within floating-point range")
     if (
         not isinstance(design["power_flags"], list)
         or any(n not in nets for n in design["power_flags"])
@@ -1173,7 +1175,7 @@ def validate(design, captures=None, *, cad_only=False):
             receipt = None if hand else parse_stock_receipt(
                 (root / "lib3d/.agent-ee-models.json").read_bytes(), "design captures"
             )
-            for rel in model_references(root / "cad"):
+            for rel in model_references(root / "cad", require_step=hand):
                 if hand:
                     # The capture manifest binds each local file, with no upstream claim.
                     if not (root / "lib3d" / rel).is_file():
