@@ -10,6 +10,17 @@ function trackCenter(points) {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
+function bounds(rings) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const ring of rings) for (const [x, y] of ring) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { left, top, right, bottom };
+}
+
 export function prepare(board) {
   const { origin: [x, y], width_mm: w, height_mm: h, nets, layers } = board;
   if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0 || !board.outlines.length) {
@@ -30,11 +41,10 @@ export function prepare(board) {
       for (const layer of pad.layers) {
         const rings = pad.outlines?.[layer];
         if (!rings?.length) continue;
-        let top = pad.at[1];
-        for (const ring of rings) for (const [, y] of ring) top = Math.min(top, y);
-        faces.push({ layer, rings, top });
+        faces.push({ layer, rings, bounds: bounds(rings) });
       }
-      const feature = { kind: 'Pad', label, item: pad, at: pad.at, net, layers: pad.layers, faces };
+      const drillBounds = pad.holes?.length ? bounds(pad.holes) : null;
+      const feature = { kind: 'Pad', label, item: pad, at: pad.at, net, layers: pad.layers, faces, drillBounds };
       markers.push(feature);
       net.features.push(feature);
     }
@@ -108,6 +118,61 @@ export function closest(features, point, tolerance, ratio, shown) {
   return hit || marker || nearest;
 }
 
+// Index occupied screen cells so testing a label depends only on its pixel
+// size. Include all visible copper, even when a different net is selected.
+function labelSpace(width, height) {
+  const cell = 3;
+  const columns = Math.ceil(width / cell), rows = Math.ceil(height / cell);
+  const taken = new Uint8Array(columns * rows);
+
+  function reserve(left, top, right, bottom) {
+    const first = Math.max(0, Math.floor(left / cell));
+    const last = Math.min(columns, Math.ceil(right / cell));
+    if (first >= last) return;
+    const end = Math.min(rows, Math.ceil(bottom / cell));
+    for (let row = Math.max(0, Math.floor(top / cell)); row < end; row++) {
+      taken.fill(1, row * columns + first, row * columns + last);
+    }
+  }
+
+  // Cover only the strip crossed by a diagonal trace, clipped to the viewport.
+  function segment([x, y], [u, v], radius) {
+    if (Math.max(x, u) + radius < 0 || Math.min(x, u) - radius > width) return;
+    const start = Math.max(0, Math.floor((Math.min(y, v) - radius) / cell));
+    const end = Math.min(rows, Math.ceil((Math.max(y, v) + radius) / cell));
+    const at = (h) => x + (u - x) * limit((h - y) / (v - y), 0, 1);
+    for (let row = start; row < end; row++) {
+      const a = y === v ? x : at(row * cell - radius);
+      const b = y === v ? u : at((row + 1) * cell + radius);
+      reserve(Math.min(a, b) - radius, row * cell, Math.max(a, b) + radius, (row + 1) * cell);
+    }
+  }
+
+  function place({ x, top, bottom }, span) {
+    if (span + 4 > width) return;
+    const shift = Math.min(12, span / 3);
+    for (const y of [top - 22, bottom + 5]) {
+      if (y < 2 || y + 17 > height - 28) continue;
+      for (const dx of [0, -shift, shift]) {
+        const left = limit(x - span / 2 + dx, 2, width - span - 2);
+        const right = left + span;
+        const first = Math.floor((left - 1) / cell), last = Math.ceil((right + 1) / cell);
+        let free = true;
+        for (let row = Math.floor((y - 1) / cell); free && row * cell < y + 18; row++) {
+          for (let col = first; col < last; col++) {
+            if (taken[row * columns + col]) { free = false; break; }
+          }
+        }
+        if (!free) continue;
+        reserve(left, y, right, y + 17);
+        return [left, y];
+      }
+    }
+  }
+
+  return { reserve, segment, place };
+}
+
 // Cache each native contour in millimeters. Zooming and panning change only
 // the transform, so curves or slots don't need to be rebuilt for every frame.
 export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
@@ -171,27 +236,41 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
     const { selected, active, target, visible, shown } = state;
     const focusAt = target || (active && visible.includes(active) && active.at);
     const focus = focusAt && point(focusAt);
-    function draw({ item, kind, at, label, net, faces }) {
+    const space = (selected || visible.length < 65 || scale >= 3) && labelSpace(width, height);
+    if (space && focus) space.reserve(focus[0] - 24, focus[1] - 24, focus[0] + 24, focus[1] + 24);
+    function draw({ item, kind, at, label, net, faces, drillBounds }) {
       if (kind === 'Track') {
         ctx.beginPath();
         line(item.points);
         ctx.strokeStyle = colors.get(item.layer);
         ctx.lineWidth = Math.max(1, item.width_mm * ratio);
         ctx.stroke();
+        if (space) for (let i = 1; i < item.points.length; i++) {
+          space.segment(point(item.points[i - 1]), point(item.points[i]), ctx.lineWidth / 2);
+        }
         return;
       }
       const [x, y] = point(at);
       const via = kind === 'Via';
       const copper = faces?.filter((f) => shown.has(f.layer));
-      let r = via ? Math.max(2.5, item.diameter_mm * ratio / 2) : limit(.34 * ratio, 3.6, 9);
+      const r = via ? Math.max(2.5, item.diameter_mm * ratio / 2) : limit(.34 * ratio, 3.6, 9);
+      let top = y - r, bottom = y + r;
+      function reserveContour(box) {
+        const [l, t] = point([box.left, box.top]);
+        const [u, b] = point([box.right, box.bottom]);
+        space.reserve(l, t, u, b);
+        top = Math.min(top, t);
+        bottom = Math.max(bottom, b);
+      }
       ctx.fillStyle = via ? '#74e4ca' : '#ffda8a';
       if (copper?.length) {
         for (const face of copper) {
           fillContours(face.rings);
-          r = Math.max(r, (at[1] - face.top) * ratio);
+          if (space) reserveContour(face.bounds);
         }
       } else {
         if (x < -r || x > width + r || y < -r || y > height + r) return;
+        if (space) space.reserve(x - r - 1, top - 1, x + r + 1, bottom + 1);
         ctx.beginPath();
         ctx.arc(x, y, r, 0, 2 * Math.PI);
         ctx.fill();
@@ -200,17 +279,22 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
         ctx.stroke();
       }
       ctx.fillStyle = '#07171e';
-      if (item.holes?.length) fillContours(item.holes);
-      else if (item.drill_mm) {
+      if (item.holes?.length) {
+        fillContours(item.holes);
+        if (space) reserveContour(drillBounds);
+      } else if (item.drill_mm) {
         ctx.beginPath();
-        const drill = via || copper?.length ? item.drill_mm * ratio / 2 : r * .46;
-        ctx.arc(x, y, Math.max(1, drill), 0, 2 * Math.PI);
+        const drill = Math.max(1, via || copper?.length ? item.drill_mm * ratio / 2 : r * .46);
+        if (space) space.reserve(x - drill, y - drill, x + drill, y + drill);
+        ctx.arc(x, y, drill, 0, 2 * Math.PI);
         ctx.fill();
       }
-      if (!via && x >= 0 && x <= width && y >= 0 && y <= height &&
-          (selected ? selected === net : visible.length < 65 || scale >= 3)) {
-        if (focus && Math.hypot(x - focus[0], y - focus[1]) < 24) r = Math.max(r, 22);
-        labels.push({ x, y, r, label });
+      if (space && !via && (!selected || selected === net) && x >= 0 && x <= width && y >= 0 && y <= height) {
+        if (focus && Math.abs(x - focus[0]) < 24 && Math.abs(y - focus[1]) < 24) {
+          top = Math.min(top, focus[1] - 24);
+          bottom = Math.max(bottom, focus[1] + 24);
+        }
+        labels.push({ x, top, bottom, label });
       }
     }
     if (selected) {
@@ -222,19 +306,18 @@ export function mapCanvas(canvas, board, geometry, state, onSelect, signal) {
       for (const feature of visible) draw(feature);
     }
     ctx.font = '12px monospace';
-    const occupied = [];
-    for (const { x, y, r, label } of labels) {
+    let drawn = 0;
+    for (const candidate of labels) {
+      const { label } = candidate;
       const span = ctx.measureText(label).width + 8;
-      const left = limit(x - span / 2, 2, width - span - 2);
-      const top = y - r - 22;
-      if (top < 0 || left + span > width ||
-          occupied.some(([l, t, right]) => Math.abs(top - t) < 19 && left < right && left + span > l)) continue;
-      occupied.push([left, top, left + span]);
+      const position = space.place(candidate, span);
+      if (!position) continue;
+      const [left, top] = position;
       ctx.fillStyle = '#081b24db';
       ctx.fillRect(left, top, span, 17);
       ctx.fillStyle = '#ffe5ab';
       ctx.fillText(label, left + 4, top + 13);
-      if (occupied.length >= 80) break;
+      if (++drawn >= 80) break;
     }
     if (focus) {
       const [x, y] = focus;
