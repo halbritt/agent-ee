@@ -86,7 +86,7 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `nets.json` | Inspect net names, pad locations, track paths and vias. The copper plots show the actual copper shapes. |
 | `checks.txt`, `erc.json`, `drc.json` | Check the scope, native findings, model coverage, routing sizes and outstanding bench work. |
 | `schematic.pdf`, PNG views, `board.glb` | Inspect the geometry. If WebGL is unavailable use the static images. |
-| `response.csv` | Inspect the simulated transient when a design specifies an RC step test. |
+| `response.csv` | Drag on the **Signal** chart or use the arrow keys to inspect plotted ngspice samples. The CSV contains the full trace. |
 | `manufacturing.zip` | Collect the fabrication files and manifest for a checked build. |
 | `gerbers.zip` | Inspect the actual copper, mask, silkscreen, outline and drills in a Gerber viewer. |
 | `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |

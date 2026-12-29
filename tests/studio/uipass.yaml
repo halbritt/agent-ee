@@ -127,7 +127,7 @@ surfaces:
           - {type: click, selector: '#builds'}
           - {type: click, selector: '.history [data-state="complete"]'}
           - {type: click, selector: '[data-tab="signal"]'}
-        ready: '.trace svg'
+        ready: '.trace svg[aria-valuetext]'
       cancel:
         route: /fixture/
         actions:

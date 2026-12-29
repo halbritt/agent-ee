@@ -249,6 +249,65 @@ function fileList(files) {
   if (!files.length) $('files').append(element('p', 'No files are available for this build yet.'));
 }
 
+// A transient sweep has nonuniform timesteps. Snap to a plotted pair, including
+// either endpoint, so every readout has a corresponding row in the simulator CSV.
+function traceCursor(chart, samples, x, y, end, initial) {
+  const svg = chart.querySelector('svg');
+  const cursor = svg.querySelector('.cursor');
+  const readout = element('strong', '');
+  const caption = element('div', '', 'probe');
+  caption.append(readout, element('span', 'Drag or use ← → to inspect samples'));
+  chart.append(caption);
+  const last = samples.length - 1;
+  let index = 0;
+  function select(value) {
+    index = Math.min(last, Math.max(0, value));
+    const [t, v] = samples[index];
+    const digits = (n) => Number(n.toPrecision(6));
+    const text = digits(t) + ' ms · ' + digits(v) + ' V';
+    readout.textContent = text;
+    svg.setAttribute('aria-valuenow', String(index));
+    svg.setAttribute('aria-valuetext', text);
+    cursor.setAttribute('transform', 'translate(' + x(t) + ' 0)');
+    cursor.querySelector('circle').setAttribute('cy', y(v));
+  }
+  function nearest(time) {
+    let lo = 0, hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (samples[mid][0] < time) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo && time - samples[lo - 1][0] <= samples[lo][0] - time) lo--;
+    select(lo);
+  }
+  function point(event) {
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const pos = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    nearest(end * (pos.x - x(0)) / (x(end) - x(0)));
+  }
+  svg.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    svg.setPointerCapture(event.pointerId);
+    point(event);
+  });
+  svg.addEventListener('pointermove', (event) => {
+    if (svg.hasPointerCapture(event.pointerId)) point(event);
+  });
+  svg.addEventListener('keydown', (event) => {
+    const delta = Math.max(1, Math.round(last / 10));
+    const positions = {
+      ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1,
+      Home: 0, End: last, PageUp: index + delta, PageDown: index - delta,
+    };
+    if (!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    select(positions[event.key]);
+  });
+  nearest(initial);
+}
+
 // Plot exported simulator samples without fitting an ideal curve to the data.
 function simulation(response) {
   const { step_v, output_net, samples, measurements = [] } = response;
@@ -269,11 +328,16 @@ function simulation(response) {
   const probes = measurements.map((m) =>
     `<circle cx="${x(m.at_ms)}" cy="${y(m.measured)}" r="5" fill="currentColor"/>`);
   const chart = element('div', '', 'trace');
-  chart.innerHTML = `<svg role="img" viewBox="0 0 660 230" aria-label="Simulated voltage versus time">
+  chart.innerHTML = `<svg role="slider" tabindex="0" viewBox="0 0 660 230"
+    aria-label="Simulated voltage sample over time" aria-valuemin="0" aria-valuemax="${samples.length - 1}">
     ${marks.join('')}
     <polyline points="${points}" fill="none" stroke="currentColor" stroke-width="3"/>
     ${probes.join('')}
+    <g class="cursor" stroke="#984d03" stroke-width="2.5" fill="white">
+      <path d="M0 24 V186" stroke-dasharray="4 3"/><circle r="7"/>
+    </g>
   </svg>`;
+  traceCursor(chart, samples, x, y, end, measurements[0]?.at_ms ?? end / 2);
   $('signal').replaceChildren(element('h2', 'ngspice step response'),
     element('p', 'Input step ' + step_v + ' V · Output net ' + output_net), chart);
   for (const m of measurements) {

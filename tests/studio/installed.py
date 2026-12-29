@@ -121,7 +121,16 @@ def inspect(page, project, output):
         page.locator(f'[data-tab="{tab}"]').click()
         shot(tab)
     page.locator('[data-tab="signal"]').click()
-    page.locator('.trace svg').wait_for()
+    probe = page.locator('.trace svg')
+    probe.press('End')
+    samples = project['output']['response']['samples']
+    expect(probe).to_have_attribute('aria-valuenow', str(len(samples) - 1))
+    probe.press('Home')
+    expect(probe).to_have_attribute('aria-valuenow', '0')
+    probe.press('ArrowRight')
+    expect(probe).to_have_attribute('aria-valuenow', '1')
+    probe.click()
+    assert 1 < int(probe.get_attribute('aria-valuenow')) < len(samples) - 1
     data = verify_files(page, project)
     shot('files')
     return data
