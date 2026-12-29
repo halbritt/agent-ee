@@ -1,0 +1,188 @@
+"""One Studio build, using the CLI's compiler, native stages and output checks.
+
+The UI never supplies directories, executables, tool flags or subscription details.
+The worker also serves the headless starter command.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+from . import build_workflow, design_generate, native_run
+from .storage import digest, read_json, write_json
+
+DEFAULT_AUTHOR = 'codex:gpt-6.2-sol:high'
+DEADLINE_S = 3600
+LABELS = {
+    'intent': 'Design intent',
+    'requirements': 'Requirements',
+    'parts': 'Parts and footprints',
+    'scaffold': 'Board outline',
+    'schematic': 'Schematic and ERC',
+    'placement-routing': 'Placement and routing',
+    'artwork': 'Silkscreen',
+    'package': 'Checks and fabrication',
+    'inspect': 'Renders and downloads',
+}
+FILE_NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,159}\Z')
+
+
+def validate_request(data, *, prose):
+    """Normalize just the editable intent, never a path or any host policy."""
+    from .studio_intent import validate_starter
+
+    if not isinstance(data, dict) or set(data) - {'name', 'mode', 'values', 'requirements'}:
+        raise ValueError('Use a project name, mode and design inputs.')
+    name = data.get('name')
+    if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 80:
+        raise ValueError('Use a project name of 1 to 80 printable characters.')
+    mode = data.get('mode')
+    values = data.get('values', {})
+    requirements = data.get('requirements', '')
+    if mode == 'starter':
+        if requirements != '':
+            raise ValueError('Choose the brief editor to build from text.')
+        values = validate_starter(values)
+    elif mode == 'prose':
+        if not prose:
+            raise ValueError('Generation is off. Start Studio with --allow-prose and a signed-in Codex subscription.')
+        if values != {} or not isinstance(requirements, str) or '\0' in requirements:
+            raise ValueError('Enter the brief as plain text.')
+        if len(requirements.encode('utf-8')) > design_generate.MAX_REQUIREMENTS_BYTES:
+            raise ValueError('The brief must fit in 32 KiB of UTF-8 text.')
+        if not any(item for _, item in design_generate.requirement_items(requirements)):
+            raise ValueError('Describe at least one requirement outside a heading.')
+    else:
+        raise ValueError('Choose a starter or a design brief.')
+    return dict(name=name.strip(), mode=mode, values=values, requirements=requirements)
+
+
+def _generation_error(report):
+    reason = report.get('reason') or report.get('error')
+    last = (report.get('attempts') or [{}])[-1]
+    if report['status'] == 'accepted_partial':
+        return ('The generator could implement only part of the brief. No manufacturing download was released. '
+                + last.get('reason', ''))
+    return str(reason or last.get('reason') or f"Generation stopped ({report['status']}).")
+
+
+def _artifacts(root, run, accepted):
+    from .studio_outputs import collect_outputs
+
+    folder = root / 'downloads'
+    output = collect_outputs(run, folder)
+    files = {}
+    for item in output['files']:
+        name = item['file']
+        if not FILE_NAME.fullmatch(name) or name in files:
+            raise ValueError('Expected distinct, local output filenames.')
+        path = folder / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != item['bytes']:
+            raise ValueError(f'Output missing or changed during export: {name}')
+        if item['group'] == 'fabrication' and not accepted:
+            raise ValueError('Cannot release manufacturing files from an incomplete design.')
+        files[name] = item
+        item['sha256'] = digest(path)
+    needed = {'kicad-project.zip'}
+    if accepted:
+        needed.update(('manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv'))
+    if not needed <= files.keys() or not set(output['views'].values()) <= files.keys():
+        raise ValueError('A required project, fabrication or preview file is missing.')
+    return output
+
+
+def build(root, inputs, *, author, on_inspect):
+    """A fresh directory per design. A partial generation is never a released board."""
+    root = Path(root).resolve()
+    if inputs['mode'] == 'prose':
+        if not author:
+            raise ValueError('Prose generation requires explicit subscription access.')
+        requirements = root / 'requirements.md'
+        requirements.write_text(inputs['requirements'], encoding='utf-8')
+        generated = design_generate.generate(requirements, root / 'generation', author=author)
+        if generated['accepted'] is not True or generated['status'] != 'accepted':
+            raise ValueError(_generation_error(generated))
+        run = root / 'generation' / f"attempt-{generated['selected_attempt']:03}" / 'build'
+        report = read_json(run / 'build-report.json')
+    else:
+        from .studio_intent import prepare_starter, starter_design
+        write_json(root / 'design.json', starter_design(inputs['values']))
+        plan = prepare_starter(inputs['values'], root / 'bundle')
+        run = root / 'build'
+        report = build_workflow.run(plan, run)
+    if report.get('status') == 'interrupted':
+        raise KeyboardInterrupt
+    accepted = report.get('accepted') is True and report.get('status') == 'accepted'
+    if not accepted:
+        reason = report.get('reason') or 'The board did not pass its required checks.'
+        if any(row['stage'] == 'schematic' for row in report.get('completed', [])):
+            # An incomplete board can still show where work stopped, never a fab ZIP.
+            try:
+                return dict(error=reason, output=_artifacts(root, run, False))
+            except (ValueError, OSError, KeyError) as exc:
+                reason += f' Draft preview unavailable ({exc}).'
+        raise ValueError(reason)
+    on_inspect()
+    return dict(output=_artifacts(root, run, True))
+
+
+def worker(root, request, author):
+    """Emit only UI events to stdout. Keep the native tool logs in the workspace."""
+    def emit(data):
+        print(json.dumps(data, allow_nan=False), file=sys.__stdout__, flush=True)
+
+    try:
+        with contextlib.redirect_stdout(sys.stderr), design_generate.stop_signals(), \
+                native_run.using(deadline=time.monotonic() + DEADLINE_S):
+            result = build(root, request, author=author, on_inspect=lambda: emit({'stage': 'inspect'}))
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        result = dict(error=str(exc) or type(exc).__name__)
+    emit(result)
+    return int('error' in result)
+
+
+def run_worker(root, inputs, author, cancel, on_event, tick):
+    """Run in a fresh process so KiCad state and signals cannot leak into the web server."""
+    env = os.environ.copy()
+    env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
+    cmd = [sys.executable, '-P', '-B', '-m', 'agent_ee.studio_job', str(root)]
+    if author and inputs['mode'] == 'prose':
+        cmd.append(author)
+    intent = native_run.Intent('studio', cmd, isolation='host', cwd=root, env=env,
+                               stdin=json.dumps(inputs, allow_nan=False), timeout=DEADLINE_S,
+                               stop_grace_s=10, log_bytes=8 * 1024 * 1024)
+    with (root / 'build.log').open('xb') as log:
+        result = native_run.run(intent, work=None, cancel=cancel, on_tick=tick,
+                                on_line=lambda line: on_event(json.loads(line)), stderr_sink=log)
+    return result
+
+
+def current_stage(root, mode):
+    """Project existing build reports into one progress view, including generation retries."""
+    attempt = 1
+    if mode == 'prose':
+        folder = root / 'generation'
+        report = folder / 'generate-report.json'
+        if not report.exists():
+            return attempt, 'intent'
+        generation = read_json(report)
+        attempt = len(generation['attempts']) or 1
+        root = folder / f'attempt-{attempt:03}'
+    report = root / 'build/build-report.json'
+    if not report.exists():
+        return attempt, 'intent'
+    attempts = read_json(report).get('attempts')
+    return attempt, attempts[-1]['stage'] if attempts else 'requirements'
+
+
+if __name__ == '__main__':
+    raise SystemExit(worker(Path(sys.argv[1]), json.load(sys.stdin), sys.argv[2] if len(sys.argv) > 2 else None))

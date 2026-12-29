@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-ee"
-version = "0.1.0"
-description = "Candidate-bound adversarial PCB and electrical review"
+version = "0.2.0rc1"
+description = "Local electronics design studio for KiCad projects, routing, verification and fabrication files"
 requires-python = ">=3.12"
 # MIT covers agent-ee material and the owner-approved FOME-MC origins T1 and T2.
 # Other third-party files are excluded; see the scope note in LICENSE and
@@ -21,4 +21,4 @@ agent-ee = "agent_ee.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agent_ee = ["viewer_assets/*", "viewer_assets/vendor/*", "data/*"]
+agent_ee = ["studio_assets/*", "starter/**/*", "starter/*", "viewer_assets/*", "viewer_assets/vendor/*", "data/*"]

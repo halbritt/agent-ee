@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / 'crates/kicad-route'
 sys.path.insert(0, str(ROOT / 'src'))
-from agent_ee.kicad_route_attempt import canonical_identity, code_files
+from agent_ee.kicad_route_attempt import canonical_identity, code_files  # noqa: E402
 
 PATHS = (
     'LICENSE', 'tools/rust_engine_kicad.py', 'rust-engine/Cargo.toml', 'rust-engine/Cargo.lock',

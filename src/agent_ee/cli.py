@@ -142,7 +142,7 @@ def check_router_install(check):
                           f"record {installed['path']}")
 
 
-def doctor(checks_only=False, router_checkout=None):
+def tool_report(checks_only=False, router_checkout=None):
     """Probe versions and hash the probed binaries; real runs establish integration."""
     checks, skipped = {}, {}
     probes = dict(DOCTOR_PROBES)
@@ -229,6 +229,12 @@ def doctor(checks_only=False, router_checkout=None):
         "note": "Presence/version probes do not establish engineering integration. Run a declared scope."}
     if skipped:
         report["skipped"] = skipped
+    return report
+
+
+def doctor(checks_only=False, router_checkout=None):
+    report = tool_report(checks_only, router_checkout)
+    checks = report["prerequisites"]
     print(json.dumps(report, indent=2))
     return 0 if all(c.get("exit_code") == 0 and c.get("sha256") and not c.get("error") for c in checks.values()) else 1
 
@@ -305,8 +311,11 @@ def main(argv=None, *, host=None):
     """Run one command. host, when given, holds the caller's policy and runtime fingerprints (run_record.pinned)."""
     from . import placement_job
     from . import parts_stage
-    parser = argparse.ArgumentParser(description=__doc__)
+    from . import __version__, studio
+    parser = argparse.ArgumentParser(description="Design, route and verify native KiCad boards. Start with agent-ee studio.")
+    parser.add_argument('--version', action='version', version=f'agent-ee {__version__}')
     sub = parser.add_subparsers(dest="command", required=True)
+    studio.configure_parser(sub)
     placement_parser = sub.add_parser('place', help='place, route and independently check a native board')
     placement_job.configure_parser(placement_parser)
     parts_parser = sub.add_parser('parts', help='compile selected parts into circuit intent')
@@ -430,6 +439,8 @@ def main(argv=None, *, host=None):
         print(f"agent-ee: {args.command} does not take supplied host fingerprints", file=sys.stderr)
         return 2
     try:
+        if args.command in ('studio', 'starter'):
+            return studio.execute(args)
         if args.command == 'place':
             return placement_job.execute(args, placement_parser)
         if args.command == 'parts':

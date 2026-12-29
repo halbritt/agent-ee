@@ -1,6 +1,6 @@
-"""Reusable electrical engineering review execution and evidence records."""
+"""Circuit design, native KiCad board generation and verification."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0rc1"
 
 
 def __getattr__(name):

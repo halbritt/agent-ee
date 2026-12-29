@@ -1,0 +1,215 @@
+"""Ordinary Studio use and failures, without launching native tools or signing in."""
+from contextlib import ExitStack
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from agent_ee import cli, harnesses, native_run, studio, studio_http, studio_job
+from agent_ee.storage import digest, write_json
+
+REQUEST = dict(mode='starter', name='Input filter', values={'resistance_ohm': 4700})
+POST = {'Content-Type': 'application/json', 'X-Agent-EE': 'studio'}
+
+
+class StudioCase(unittest.TestCase):
+    def setUp(self):
+        stack = self.enterContext(ExitStack())
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.object(studio, 'toolchain', return_value=([], [])))
+        self.workspace = stack.enter_context(studio.Workspace(self.root, None).open())
+        self.server = stack.enter_context(studio_http.serve(self.workspace))
+        self.address = self.server.server_address
+        self.prefix = self.server.prefix
+        self.server_thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': .01})
+        self.server_thread.start()
+        stack.callback(self.server_thread.join, 5)
+        stack.callback(self.server.shutdown)
+
+    def request(self, path, body=None, *, method=None, headers=None, absolute=False):
+        connection = HTTPConnection(*self.address, timeout=10)
+        try:
+            payload = json.dumps(body) if body is not None and not isinstance(body, bytes) else body
+            if headers is None:
+                headers = POST if body is not None else {}
+            connection.request(method or ('POST' if body is not None else 'GET'),
+                               path if absolute else self.prefix + path, payload, headers)
+            response = connection.getresponse()
+            header = dict(response.getheaders())
+            data = response.read()
+            if header.get('Content-Type') == 'application/json' and data:
+                data = json.loads(data)
+            return response.status, data, header
+        finally:
+            connection.close()
+
+    @staticmethod
+    def fake(root, inputs, author, cancel, event, tick):
+        (root / 'build').mkdir()
+        write_json(root / 'build/build-report.json', {'attempts': [{'stage': 'schematic'}]})
+        tick()
+        event({'stage': 'inspect'})
+        path = root / 'downloads/fab.zip'
+        path.parent.mkdir()
+        path.write_bytes(b'export')
+        event({'output': {'files': [dict(file='fab.zip', bytes=6, group='fabrication', sha256=digest(path))]}})
+        return native_run.Execution({'execution': 'ok'}, returncode=0)
+
+    def start_job(self, runner=None):
+        with patch.object(studio_job, 'run_worker', runner or self.fake):
+            status, job, _ = self.request('api/jobs', REQUEST)
+            self.assertEqual(status, 202, job)
+            self.workspace.current.thread.join(3)
+            self.assertFalse(self.workspace.current.thread.is_alive())
+        return self.request('api/jobs/' + job['id'])[1]
+
+    def test_local_ui_uses_relative_api_and_bundled_javascript(self):
+        status, html, header = self.request('')
+        self.assertEqual(status, 200)
+        self.assertIn(b'agent-ee', html)
+        self.assertIn("frame-ancestors 'none'", header['Content-Security-Policy'])
+        self.assertNotIn('unsafe-inline', header['Content-Security-Policy'])
+        self.assertEqual(header['Referrer-Policy'], 'no-referrer')
+        for path in ('/style.css', '/app.js', '/vendor/three.module.js'):
+            self.assertEqual(self.request(path, absolute=True)[0], 200)
+        status, data, _ = self.request('api/config')
+        self.assertEqual(status, 200)
+        self.assertEqual(data['jobs'], [])
+        self.assertFalse(data['prose'])
+        self.assertTrue(data['starter']['fields'])
+
+    def test_session_url_required_and_other_origins_refused(self):
+        for path in ('/', '/api/config', '/another/api/config', '/index.html', '/vendor/../studio.py'):
+            self.assertEqual(self.request(path, absolute=True)[0], 404)
+        for headers in ({'Host': 'unrelated.invalid'}, {'Origin': 'null'},
+                        {'Sec-Fetch-Site': 'cross-site'}, {'Origin': 'https://other.invalid'}):
+            self.assertEqual(self.request('api/config', headers=headers)[0], 403)
+        self.assertEqual(self.request('api/jobs', REQUEST, headers={'Content-Type': 'application/json'})[0], 403)
+        self.assertEqual(self.request('api/jobs', REQUEST, headers={'X-Agent-EE': 'studio'})[0], 400)
+        self.assertEqual(self.workspace.recent(), [])
+
+    def test_invalid_or_oversized_inputs_never_reach_workers(self):
+        with patch.object(studio_job, 'run_worker', side_effect=AssertionError('worker started')):
+            for body in (b'{"name":"x","name":"y"}', b'[' * 2000, b'a' * (studio_http.LIMIT + 1),
+                         dict(REQUEST, name=' '), dict(REQUEST, name='x\n'), dict(REQUEST, name='z' * 81),
+                         dict(REQUEST, mode='prose'), dict(REQUEST, out='/'), dict(REQUEST, values=[]),
+                         dict(REQUEST, values={'width_mm': False}), dict(REQUEST, mode='design'),
+                         dict(REQUEST, values={'width_mm': 10**7}), dict(REQUEST, requirements='unexpected')):
+                with self.subTest(kind=str(body)[:60]):
+                    self.assertEqual(self.request('api/jobs', body)[0], 400)
+        self.assertEqual(self.workspace.recent(), [])
+
+    def test_build_reopen_and_changed_download(self):
+        job = self.start_job()
+        self.assertEqual(job['state'], 'complete', job)
+        self.assertEqual(job['values']['resistance_ohm'], 4700)
+        self.assertTrue(all(stage['state'] == 'complete' for stage in job['stages']))
+        self.assertEqual(self.request('api/config')[1]['jobs'][0]['id'], job['id'])
+        item = job['output']['files'][0]
+        url = item['url']
+        self.assertTrue(url.startswith(self.prefix))
+        status, content, headers = self.request(url, absolute=True)
+        self.assertEqual((status, content), (200, b'export'))
+        self.assertIn('attachment', headers['Content-Disposition'])
+        self.assertEqual(self.request(url, absolute=True, method='HEAD')[1], b'')
+        folder = self.root / job['id']
+        self.assertNotIn(self.prefix, (folder / 'project.json').read_text())
+        self.assertNotIn('url', studio.Workspace(self.root, None).get(job['id'])['output']['files'][0])
+        path = folder / 'downloads/fab.zip'
+        path.write_bytes(b'change')
+        self.assertEqual(self.request(url, absolute=True)[0], 409)
+        path.unlink()
+        path.symlink_to(folder / 'project.json')
+        self.assertNotEqual(self.request(url, absolute=True)[0], 200)
+        path.unlink()
+        path.parent.rename(folder / 'real')
+        path.parent.symlink_to(folder / 'real')
+        (folder / 'real/fab.zip').write_bytes(b'export')
+        self.assertNotEqual(self.request(url, absolute=True)[0], 200)
+        for name in ('project.json', 'build.log', '../project.json', '%2e%2e%2fproject.json'):
+            self.assertEqual(self.request(url.replace('fab.zip', name), absolute=True)[0], 404)
+
+    def test_cancellation_one_job_and_workspace_at_a_time(self):
+        def slow(root, inputs, author, cancel, event, tick):
+            cancel.cancelled.wait(4)
+            return native_run.Execution({'execution': 'interrupted'}, returncode=-15)
+
+        with self.assertRaises(studio.Busy), studio.Workspace(self.root, None).open():
+            self.fail('Two owners of the same workspace')
+        with patch.object(studio_job, 'run_worker', slow):
+            status, job, _ = self.request('api/jobs', REQUEST)
+            self.assertEqual(status, 202)
+            self.assertEqual(self.request('api/jobs', REQUEST)[0], 409)
+            self.assertEqual(self.request(f"api/jobs/{job['id']}/cancel", {})[0], 200)
+            self.workspace.current.thread.join(3)
+        self.assertEqual(self.workspace.get(job['id'])['state'], 'cancelled')
+        self.assertEqual(self.start_job()['state'], 'complete')
+        self.assertEqual(len(self.workspace.recent()), 2)
+
+    def test_worker_failure_timeout_and_interrupted_workspace(self):
+        def broken(root, inputs, author, cancel, event, tick):
+            event({'output': {'files': []}})
+            return native_run.Execution({'execution': 'timeout'}, returncode=-9)
+        job = self.start_job(broken)
+        self.assertEqual(job['state'], 'failed')
+        self.assertNotIn('output', job)
+        self.assertIn('timed out', job['error'])
+        path = self.root / job['id'] / 'project.json'
+        write_json(path, dict(job, state='running'))
+        recovered = studio.Workspace(self.root, None).get(job['id'])
+        self.assertEqual(recovered['state'], 'failed')
+        self.assertIn('stopped', recovered['error'])
+
+    def test_file_release_requires_accepted_build(self):
+        with patch('agent_ee.studio_intent.prepare_starter', return_value=self.root / 'plan'), \
+                patch.object(studio_job.build_workflow, 'run', return_value=dict(accepted=False, status='failed',
+                    reason='ERC failed', completed=[{'stage': 'schematic'}])), \
+                patch('agent_ee.studio_outputs.collect_outputs', return_value={
+                    'files': [{'file': 'fab.zip', 'group': 'fabrication', 'bytes': 0}], 'views': {}}):
+            (self.root / 'downloads').mkdir()
+            (self.root / 'downloads/fab.zip').touch()
+            with self.assertRaisesRegex(ValueError, 'ERC failed.*incomplete design'):
+                studio_job.build(self.root, REQUEST, author=None, on_inspect=self.fail)
+
+    def test_prose_requires_explicit_subscription_and_all_requirements(self):
+        data = dict(name='Brief', mode='prose', requirements='Filter the signal.')
+        with self.assertRaises(ValueError):
+            studio_job.validate_request(data, prose=False)
+        inputs = studio_job.validate_request(data, prose=True)
+        self.assertEqual(inputs['requirements'], data['requirements'])
+        for text in ('', '# Title only', '€' * 12000, 'a\0b'):
+            with self.assertRaises(ValueError):
+                studio_job.validate_request(dict(data, requirements=text), prose=True)
+        with patch.object(studio_job.design_generate, 'generate', return_value={
+                'status': 'accepted_partial', 'accepted': False, 'attempts': [{'reason': 'Unsupported item'}]}) as model, \
+                patch.object(studio_job, '_artifacts', side_effect=AssertionError('published partial board')):
+            with self.assertRaisesRegex(ValueError, 'Unsupported item'):
+                studio_job.build(self.root, inputs, author=studio_job.DEFAULT_AUTHOR, on_inspect=self.fail)
+        self.assertEqual(model.call_count, 1)
+        self.assertEqual(model.call_args.kwargs['author'], studio_job.DEFAULT_AUTHOR)
+
+    def test_selected_subscription_and_standalone_executable(self):
+        with patch.dict(os.environ, {'CODEX_HOME': str(self.root)}, clear=True), patch.object(Path, 'home', return_value=self.root):
+            self.assertEqual(harnesses.codex_auth_home(), self.root)
+            binary = self.root / '.codex/packages/standalone/current/bin/codex'
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b'\x7fELF')
+            binary.chmod(0o755)
+            self.assertEqual(harnesses.executable_for('codex'), str(binary))
+            self.assertIn('AGENT_EE_CODEX_BINARY', studio.prose_unavailable(studio_job.DEFAULT_AUTHOR))
+            binary.with_name('codex-code-mode-host').touch()
+            self.assertIn('codex login', studio.prose_unavailable(studio_job.DEFAULT_AUTHOR))
+            (self.root / 'auth.json').touch()
+            self.assertEqual(studio.prose_unavailable(studio_job.DEFAULT_AUTHOR), '')
+            with patch.dict(os.environ, {'AGENT_EE_CODEX_AUTH_HOME': '/elsewhere'}):
+                self.assertEqual(harnesses.codex_auth_home(), Path('/elsewhere'))
+
+    def test_cli_rejects_invalid_port_and_starter_inputs(self):
+        with patch('sys.stderr'):
+            self.assertEqual(cli.main(['studio', '--port', '65536']), 2)
+            self.assertEqual(cli.main(['starter', '--out', str(self.root / 'new'), '--width-mm', '-1']), 2)
+        self.assertFalse((self.root / 'new').exists())

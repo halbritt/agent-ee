@@ -247,6 +247,10 @@ class GenerateTests(ScriptedLoop):
         context = self.root / 'context'
         loop.prepare_context(ROOT, context)
         self.assertEqual((context / 'board_text.py').read_bytes(), (ROOT / 'src/agent_ee/board_text.py').read_bytes())
+        hand = loop.design.load(context / 'examples/hand-filter.json')
+        self.assertEqual(hand['assembly'], 'hand')
+        loop.design.validate(hand)
+        self.assertIn('hand-filter.json', loop.prompt_text('Hand assembly', [], '', '', '/usr/share/kicad'))
 
     def partial_response(self, envelope='ready'):
         response = self.response()

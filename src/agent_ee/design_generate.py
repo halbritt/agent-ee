@@ -337,9 +337,12 @@ def trace_field_exists(statement, path):
 
 
 def prepare_context(root, out):
+    from .studio_intent import starter_design
+
     out.mkdir()
     shutil.copyfile(root / 'docs/design-compile.md', out / 'design-compile.md')
     shutil.copytree(root / 'fixtures/design-examples', out / 'examples')
+    write_json(out / 'examples/hand-filter.json', starter_design({}))
     for name in ('design.py', 'design_shape.py', 'design_electrical.py', 'board_text.py'):
         shutil.copyfile(Path(__file__).with_name(name), out / name)
     write_json(out / 'author-schema.json', AUTHOR_SCHEMA)
@@ -408,7 +411,12 @@ Tools available in this seat (downloads only; no project uploads, orders or purc
   python3 -m agent_ee.design_tools symbol 'Library:Symbol' --kicad-root {kicad_root}
   python3 -m agent_ee.design_tools footprint 'Library:Footprint' --kicad-root {kicad_root}
   python3 -m agent_ee.design_tools courtyard 'Library:Footprint' ['Library:Footprint'...] --kicad-root {kicad_root}
-Use retained live JLC search evidence for every selected identity; prefer stocked Basic or Preferred
+For a brief that requests hand assembly or local stock KiCad parts, use top-level
+"assembly": "hand" as in /candidate/examples/hand-filter.json. Use installed symbols,
+footprints and models. Omit all supplier fields, online searches and downloads in this
+mode. Do not choose hand assembly to drop a sourcing or assembly requirement.
+For supplier assembly, omit assembly. Use retained live JLC search evidence for
+every selected identity and prefer stocked Basic or Preferred
 parts with datasheet URLs. The search retains responses, stock, package, MPN, tier,
 price and candidate datasheet URLs; URLs are not verified PDFs until capture.
 If /candidate/prior-author-experiments exists, it holds the experiments of the most recent

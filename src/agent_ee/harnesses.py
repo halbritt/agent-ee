@@ -30,10 +30,20 @@ def executable_for(harness):
     if harness == 'codex':
         # The host's codex command is a coordination wrapper. Mount the native
         # executable alone so no host session hooks or memory run in reviewers.
-        native = Path.home() / '.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex'
-        if native.is_file():
-            return str(native)
+        for relative in (
+            '.codex/packages/standalone/current/bin/codex',
+            '.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex',
+        ):
+            native = Path.home() / relative
+            if native.is_file():
+                return str(native.resolve())
     return shutil.which(harness)
+
+
+def codex_auth_home():
+    """Use the operator's selected subscription profile, including custom CODEX_HOME."""
+    home = os.environ.get('AGENT_EE_CODEX_AUTH_HOME') or os.environ.get('CODEX_HOME') or Path.home() / '.codex'
+    return Path(home).expanduser()
 
 
 class StreamIdleTimeout(RuntimeError):
@@ -243,7 +253,7 @@ def native_call(run_dir, label, definition, prompt, schema, timeout, *, cancella
             record['error'] = 'native ELF binary required; set AGENT_EE_' + harness.upper() + '_BINARY (host wrappers refused)'
             return record, None
         if harness == 'codex':
-            auth_home = Path(os.environ.get('AGENT_EE_CODEX_AUTH_HOME', str(Path.home() / '.codex'))).expanduser()
+            auth_home = codex_auth_home()
             credential = auth_home / 'auth.json'
             guest = '/work/home/.codex/auth.json'
             (home / '.codex').mkdir()

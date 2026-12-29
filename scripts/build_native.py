@@ -14,7 +14,7 @@ ROUTER = ROOT / 'crates/kicad-route'
 CRATE = ROUTER / 'rust-engine'
 ENGINE = 'kicad-route-engine'
 sys.path.insert(0, str(ROOT / 'src'))
-from agent_ee import kicad_route_attempt as router
+from agent_ee import kicad_route_attempt as router  # noqa: E402
 
 
 def router_revision():

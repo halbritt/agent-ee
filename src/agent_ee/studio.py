@@ -1,0 +1,375 @@
+"""Local design workspace for the browser and the headless starter command."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from copy import deepcopy
+from datetime import datetime, timezone
+import fcntl
+import importlib.metadata
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from uuid import uuid4
+import webbrowser
+
+from . import __version__, harnesses, native_run, studio_job
+from .storage import read_json, write_json
+
+JOB_ID = re.compile('[0-9a-f]{32}')
+ACTIVE = ('queued', 'running', 'cancelling')
+SUMMARY = ('id', 'name', 'state', 'created', 'mode')
+
+
+class Busy(ValueError):
+    """A second build must wait until the current one stops."""
+
+
+def configure_parser(sub):
+    ui = sub.add_parser('studio', help='open the local KiCad design studio in a browser')
+    ui.add_argument('--workspace', type=Path, help='directory for builds (default: user data directory)')
+    ui.add_argument('--port', type=int, default=0, help='loopback port (default: choose a free port)')
+    ui.add_argument('--no-browser', action='store_true', help='print a private link without opening a browser')
+    ui.add_argument('--allow-prose', action='store_true',
+                    help='allow sending design briefs to a signed-in Codex subscription')
+    ui.add_argument('--author', default=studio_job.DEFAULT_AUTHOR,
+                    help='Codex subscription model and effort for briefs, e.g. %(default)s')
+    example = sub.add_parser('starter', help='build and render an offline RC filter without opening a browser')
+    example.add_argument('--out', required=True, type=Path, help='new directory for the design, build and downloads')
+    from .studio_intent import starter
+    for field in starter()['fields']:
+        example.add_argument('--' + field['id'].replace('_', '-'), type=int, default=field['default'],
+                             help=f"{field['label']} in {field['unit']} (default: %(default)s)")
+
+
+def prose_unavailable(author):
+    """Check local availability without using the subscription or opening credentials."""
+    if author is None:
+        return 'To generate from a brief, sign in with Codex and run agent-ee studio --allow-prose.'
+    definition = studio_job.design_generate.author_definition(author)
+    if definition['harness'] != 'codex':
+        raise ValueError('Studio supports codex:MODEL:EFFORT with a signed-in subscription.')
+    binary = harnesses.executable_for('codex')
+    if not binary or not os.access(binary, os.X_OK) or not Path(binary).is_file():
+        return 'Install the native Codex CLI to generate from a brief.'
+    with open(binary, 'rb') as program:
+        if program.read(4) != b'\x7fELF' or not Path(binary).resolve().with_name('codex-code-mode-host').is_file():
+            return 'Set AGENT_EE_CODEX_BINARY to the native Codex executable beside codex-code-mode-host.'
+    if not (harnesses.codex_auth_home() / 'auth.json').is_file():
+        return 'Use codex login with a ChatGPT subscription before starting a brief.'
+    return ''
+
+
+def toolchain():
+    """Use the same native version, integrity and router probes as doctor."""
+    from .cli import tool_report
+    from .kicad_route_attempt import resolve_kicad_route_checkout
+
+    checks = tool_report(True, resolve_kicad_route_checkout())['prerequisites']
+    rows = []
+    missing = []
+
+    def add(name, ok, version, help_text, *, required=True):
+        if not ok and required:
+            missing.append(name)
+        rows.append(dict(name=name, version=version, ok=bool(ok), detail='' if ok else help_text))
+
+    hints = {
+        'kicad-cli': 'Install KiCad 10 with kicad-cli.',
+        'pcbnew': 'Use the system Python with KiCad 10 bindings.',
+        'ngspice': 'Install ngspice to simulate the filter.',
+        'bwrap': 'Install Bubblewrap and enable unprivileged user namespaces.',
+        'agent-ee-placement': 'Use a release bundle or run scripts/build_native.py.',
+        'kicad-route': 'Use a release bundle or run scripts/build_native.py.',
+        'python3': 'Use the system Python 3.12 or newer.',
+    }
+    for name, hint in hints.items():
+        check = checks[name]
+        version = check.get('version_output') or ''
+        if name == 'kicad-route':
+            version = (check.get('commit') or '')[:12]
+        if name == 'ngspice':
+            version = next((s.strip('* ') for s in version.splitlines() if 'ngspice-' in s), '').split(' : ')[0]
+        ok = check.get('exit_code') == 0 and check.get('sha256') and not check.get('error')
+        if name in ('kicad-cli', 'pcbnew'):
+            ok = ok and version.startswith('10.')
+        if name == 'python3':
+            ok = ok and sys.version_info >= (3, 12)
+        error = check.get('error') or '; '.join(check.get('problems', []))
+        if name == 'bwrap' and ok:
+            with tempfile.TemporaryDirectory(prefix='studio-probe-') as tmp:
+                folder = Path(tmp)
+                (folder / 'empty').mkdir()
+                try:
+                    test = native_run.run(native_run.Intent('studio-probe', ['/usr/bin/true'], timeout=10),
+                                          inputs=folder / 'empty', work=folder / 'work')
+                    ok = test.get('exit_code') == 0
+                except (ValueError, OSError) as exc:
+                    ok, error = False, str(exc)
+        add(name, ok, version, f'{hint} {error}'.strip())
+    libraries = Path('/usr/share/kicad')
+    for name, package in [('symbols', 'kicad-symbols'), ('footprints', 'kicad-footprints'), ('3dmodels', 'kicad-packages3d')]:
+        add(f'KiCad {name}', (libraries / name).is_dir(), '', f'Install {package}.')
+    for package in ('numpy', 'scipy'):
+        try:
+            version = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            version = ''
+        add(package, version, version, f'Install python3-{package} for placement.')
+    add('pdftoppm', shutil.which('pdftoppm'), '', 'Install poppler-utils for schematic and copper previews.',
+        required=False)
+    return rows, missing
+
+
+class Job:
+    """A single bounded worker. Only the API thread requests cancellation."""
+    def __init__(self, root, inputs, author):
+        self.root = root
+        self.inputs = inputs
+        self.author = author
+        self.cancel = native_run.Cancellation()
+        self.lock = threading.Lock()
+        self.attempt = 1
+        self.stage = None
+        self.started = self.next_poll = 0
+        self.data = dict(inputs, id=root.name, created=datetime.now(timezone.utc).isoformat(),
+                         version=__version__, state='queued', message='Preparing the design…', stages=[])
+        self._reset_stages()
+        self.thread = threading.Thread(target=self.run, name='agent-ee-builder')
+
+    def _reset_stages(self):
+        self.data['stages'] = [dict(id=key, label=label, state='pending')
+                               for key, label in studio_job.LABELS.items()]
+
+    def snapshot(self):
+        with self.lock:
+            data = deepcopy(self.data)
+            for stage in data['stages']:
+                if stage['state'] == 'running':
+                    stage['seconds'] = round(time.monotonic() - self.started, 1)
+            if self.cancel.cancelled.is_set() and data['state'] in ACTIVE:
+                data.update(state='cancelling', message='Stopping the active tools…')
+            return data
+
+    def _advance(self, key, attempt):
+        if attempt == self.attempt and self.stage and self.stage['id'] == key:
+            return
+        with self.lock:
+            now = time.monotonic()
+            if attempt != self.attempt:
+                self._reset_stages()
+                self.attempt = attempt
+            for row in self.data['stages']:
+                if row['id'] == key:
+                    row['state'] = 'running'
+                    self.stage = row
+                    self.started = now
+                    break
+                if row['state'] == 'running':
+                    row['seconds'] = round(now - self.started, 1)
+                row['state'] = 'complete'
+            message = studio_job.LABELS[key]
+            if self.inputs['mode'] == 'prose':
+                message = f'Attempt {attempt} · {message}'
+            self.data.update(state='running', message=message)
+
+    def _tick(self, force=False):
+        if self.stage['id'] == 'inspect' or not force and time.monotonic() < self.next_poll:
+            return
+        self.next_poll = time.monotonic() + .5
+        attempt, key = studio_job.current_stage(self.root, self.inputs['mode'])
+        self._advance(key, attempt)
+
+    def run(self):
+        result = {}
+        self._advance('intent', 1)
+
+        def event(data):
+            if data.get('stage') == 'inspect':
+                self._tick(force=True)
+                self._advance('inspect', self.attempt)
+            else:
+                result.update(data)
+
+        try:
+            execution = studio_job.run_worker(self.root, self.inputs, self.author, self.cancel, event, self._tick)
+            self._tick(force=True)
+            if execution['execution'] != 'ok' or 'output' not in result:
+                reason = ('The build timed out.' if execution['execution'] == 'timeout' else
+                          f"Build worker stopped ({execution['execution']}). See build.log.")
+                if execution.returncode != 1 or not result.get('error'):
+                    result.pop('output', None)
+                result['error'] = result.get('error') or reason
+        except Exception as exc:
+            result = dict(error=f'{type(exc).__name__}: {exc}')
+        with self.lock:
+            self.stage['seconds'] = round(time.monotonic() - self.started, 1)
+            if self.cancel.cancelled.is_set():
+                self.data.update(state='cancelled', message='Build cancelled. The design inputs are saved.')
+                self.stage['state'] = 'cancelled'
+            else:
+                if result.get('error'):
+                    self.data.update(state='failed', message=f"{self.stage['label']} needs attention.",
+                                     error=str(result['error'])[:4000])
+                    self.stage['state'] = 'failed'
+                else:
+                    self.data.update(state='complete', message='Project and fabrication files exported. Review the checks before ordering.')
+                    self.stage['state'] = 'complete'
+                if 'output' in result:
+                    self.data['output'] = result['output']
+            write_json(self.root / 'project.json', self.data)
+
+
+class Workspace:
+    """Retain builds between sessions. Only the current server may start a job here."""
+    def __init__(self, directory, author):
+        self.root = Path(directory).expanduser().resolve()
+        self.author = author
+        self.lock = threading.Lock()
+        self.current = None
+        self.closed = False
+        self.health = None
+        self.checked = 0
+
+    @contextmanager
+    def open(self):
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(self.root, os.O_DIRECTORY)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise Busy('This workspace is open in another Studio. Choose a different --workspace.') from exc
+            yield self
+        finally:
+            with self.lock:
+                self.closed = True
+                if self.current:
+                    self.current.cancel.cancel()
+            if self.current:
+                self.current.thread.join()
+            os.close(fd)
+
+    def get(self, job_id):
+        if not JOB_ID.fullmatch(job_id):
+            raise FileNotFoundError
+        with self.lock:
+            if self.current and self.current.root.name == job_id:
+                return self.current.snapshot()
+        root = self.root / job_id
+        path = root / 'project.json'
+        if root.is_symlink() or path.is_symlink() or not path.is_file():
+            raise FileNotFoundError
+        data = read_json(path)
+        if data['id'] != job_id:
+            raise ValueError('This project has an invalid directory.')
+        if data['state'] in ACTIVE:
+            data.update(state='failed', message='Interrupted build', error='Studio stopped before this build completed.')
+            data.pop('output', None)
+        return data
+
+    def recent(self):
+        rows = []
+        for folder in self.root.iterdir():
+            if not JOB_ID.fullmatch(folder.name):
+                continue
+            try:
+                data = self.get(folder.name)
+                rows.append({key: data[key] for key in SUMMARY})
+            except (ValueError, OSError, KeyError, TypeError):
+                continue
+        return sorted(rows, key=lambda job: job['created'], reverse=True)
+
+    def config(self):
+        from .studio_intent import starter
+        with self.lock:
+            if not self.health or time.monotonic() - self.checked > 10:
+                self.health = toolchain()
+                self.checked = time.monotonic()
+            tools, missing = self.health
+        reason = prose_unavailable(self.author)
+        return dict(version=__version__, ready=not missing, tools=tools, prose=not reason,
+                    prose_reason=reason, starter=starter(), jobs=self.recent())
+
+    def submit(self, request):
+        inputs = studio_job.validate_request(request, prose=self.author is not None)
+        with self.lock:
+            if self.closed or self.current and self.current.thread.is_alive():
+                raise Busy('A build is already running. Wait for it to finish or cancel it in Recent builds.')
+            if inputs['mode'] == 'prose' and (reason := prose_unavailable(self.author)):
+                raise ValueError(reason)
+            if self.health and self.health[1]:
+                raise ValueError('Missing tools: ' + ', '.join(self.health[1]))
+            folder = self.root / uuid4().hex
+            folder.mkdir(mode=0o700)
+            job = Job(folder, inputs, self.author)
+            write_json(folder / 'project.json', job.snapshot())
+            self.current = job
+            job.thread.start()
+            return job.snapshot()
+
+    def cancel(self, job_id):
+        with self.lock:
+            if self.current and self.current.root.name == job_id:
+                self.current.cancel.cancel()
+                return self.current.snapshot()
+        return self.get(job_id)
+
+
+def headless(args):
+    from .studio_intent import starter
+
+    template = starter()
+    values = {field['id']: getattr(args, field['id']) for field in template['fields']}
+    inputs = studio_job.validate_request(dict(name=template['title'], mode='starter', values=values), prose=False)
+    out = args.out.expanduser().absolute()
+    out.mkdir(mode=0o700, parents=True, exist_ok=False)
+    job = Job(out, inputs, None)
+    print(f'Building {template["title"]} in {out}', flush=True)
+    job.thread.start()
+    try:
+        while job.thread.is_alive():
+            job.thread.join(.25)
+    except KeyboardInterrupt:
+        job.cancel.cancel()
+        job.thread.join()
+        return 130
+    result = job.snapshot()
+    if result['state'] != 'complete':
+        print(result.get('error', result['message']), file=sys.stderr)
+        return 1
+    print(result['message'])
+    for item in result['output']['files']:
+        print(out / 'downloads' / item['file'])
+    return 0
+
+
+def execute(args):
+    from .studio_http import serve
+
+    with studio_job.design_generate.stop_signals():
+        if args.command == 'starter':
+            return headless(args)
+        if not 0 <= args.port <= 65535:
+            raise ValueError('Use a port from 0 to 65535.')
+        author = args.author if args.allow_prose else None
+        prose_unavailable(author)
+        directory = args.workspace or Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'agent-ee/studio'
+        workspace = Workspace(directory, author)
+        with workspace.open(), serve(workspace, args.port) as server:
+            print(f'Agent-ee Studio   {server.url}\nWorkspace         {workspace.root}\n'
+                  'Keep this URL private. Press Ctrl-C to stop.', flush=True)
+            if not args.no_browser:
+                try:
+                    webbrowser.open(server.url)
+                except (OSError, webbrowser.Error) as exc:
+                    print(f'Browser unavailable ({exc}). Open the link above.', file=sys.stderr)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    return 0

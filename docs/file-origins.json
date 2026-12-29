@@ -2262,13 +2262,14 @@
     },
     {
       "paths": [
+        "src/agent_ee/studio_assets/index.html",
         "src/agent_ee/viewer_assets/index.html"
       ],
       "kind": "owned-source",
       "origins": [
         "AE"
       ],
-      "reviewed": "Original local viewer HTML interface; third-party runtime lives separately in vendor/ under origin T14."
+      "reviewed": "Original HTML for Studio and the local viewer. The shared third-party runtime lives separately in viewer_assets/vendor/ under origin T14."
     },
     {
       "paths": [
