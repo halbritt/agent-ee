@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from agent_ee import fab_package, retained_run, studio_assembly, studio_outputs, studio_render
+from agent_ee import fab_package, retained_run, studio_assembly, studio_job, studio_outputs, studio_render
 from agent_ee.requirement_map import input_inventory
 from agent_ee.storage import digest, read_json, write_json
 
@@ -84,6 +84,8 @@ class StudioOutputTests(unittest.TestCase):
 
     def test_checkpoint_archives_native_files_and_relative_dependencies_only(self):
         job = studio_outputs.collect_outputs(self.run, self.out)
+        self.assertEqual(studio_job.LABELS['schematic'], 'Schematic and netlist')
+        self.assertIn('No final ERC report', (self.out / 'checks.txt').read_text())
         self.assertIn('Draft', job['warnings'][0])
         self.assertFalse(job['views'])
         self.assertEqual({entry['file'] for entry in job['files']}, {'checks.txt', 'kicad-project.zip'})
@@ -153,10 +155,12 @@ class StudioOutputTests(unittest.TestCase):
                 studio_outputs._archive(self.out, self.candidate, [rel])
         self.assertFalse(self.out.exists())
 
-    def _final_attempt(self, *, completed=False, incomplete=False):
+    def _final_attempt(self, *, completed=False, incomplete=False, profile=None):
         for name in ('placement-routing', 'artwork'):
             attempt = retained_run.begin_stage(self.run, name)
             self.candidate = attempt.capture(self.candidate)
+            if profile and name == 'artwork':
+                write_json(self.candidate / 'line.json', profile)
             retained_run.record_completion(self.run, self.report, attempt, self.candidate)
         attempt = retained_run.begin_stage(self.run, 'package')
         candidate = attempt.capture(self.candidate)
@@ -184,6 +188,12 @@ class StudioOutputTests(unittest.TestCase):
                          outcome='pass' if completed else 'defect',
                          summary='limits met' if completed else 'trace exceeds length budget',
                          details=dict(metrics=dict(trace=dict(value=40, unit='mm', condition='routed')))))
+        if profile:
+            source = dict(path='line.json', sha256=digest(candidate / 'line.json'))
+            constraints = [dict(id=str(i), expected=limit, status='satisfied')
+                           for i, limit in enumerate(profile['limits'])]
+            rows.append(dict(kind='fab_profile', id='process', execution='ok', outcome='pass',
+                             summary='No violations', details=dict(source=source, constraints=constraints)))
         write_json(review / 'result.json', dict(checks=rows, artifact_hashes=artifacts))
         if completed:
             mapping = dict(criterion='Confirm actual header fit.', procedure='Measure the assembled board.')
@@ -202,6 +212,33 @@ class StudioOutputTests(unittest.TestCase):
         self.verify = self.enterContext(patch.object(retained_run, 'verify_stage_review',
             side_effect=lambda directory: read_json(directory / 'review/result.json')))
         return review
+
+    def test_checks_show_the_profile_captured_by_the_build(self):
+        profile = dict(name='local-2oz', as_of='2026-09-07',
+                       limits=[dict(key='min_trace_mm', value=.15, unit='mm'),
+                               dict(key='max_board_mm', value=[220, 140], unit='mm')],
+                       stackup=dict(layers=[dict(kind='copper', name=side, copper_weight_oz=2)
+                                            for side in ('F.Cu', 'B.Cu')]))
+        self._final_attempt(completed=True, profile=profile)
+        job = studio_outputs.collect_outputs(self.run, self.out, allow_fabrication=False)
+        check = next(row for row in job['checks'] if row['label'] == 'Manufacturing rules')
+        self.assertEqual(check['state'], 'pass')
+        self.assertIn('local-2oz, as of 2026-09-07, 2 oz copper, 2 selected limits', check['detail'])
+        text = (self.out / 'checks.txt').read_text()
+        self.assertIn(check['detail'], text)
+        self.assertIn('min trace 0.15 mm — satisfied', text)
+        self.assertIn('max board 220 × 140 mm — satisfied', text)
+
+    def test_unmatched_profile_does_not_claim_a_fabrication_process(self):
+        review = self._final_attempt(profile=dict(name='wrong-process', as_of='2026-09-07', limits=[{}]))
+        result = read_json(review / 'result.json')
+        result['checks'][-1]['details']['source']['sha256'] = 'f' * 64
+        write_json(review / 'result.json', result)
+        job = studio_outputs.collect_outputs(self.run, self.out)
+        check = next(row for row in job['checks'] if row['label'] == 'Manufacturing rules')
+        self.assertEqual(check['state'], 'warning')
+        self.assertNotIn('wrong-process', (self.out / 'checks.txt').read_text())
+        self.assertTrue(any('fabrication profile' in warning for warning in job['warnings']))
 
     def test_rejected_package_reports_the_same_saved_board_without_fabrication(self):
         review = self._final_attempt()
@@ -315,6 +352,19 @@ class StudioOutputTests(unittest.TestCase):
         self.assertIn(fab_package.PREVIEW_ACTION, detail)
         self.assertIn('J2 (Bottom), U1 (Top)', detail)
         self.assertIn(detail, text)
+        self.assertNotIn('Y is negated', text)
+
+    def test_hand_positions_explain_both_coordinate_frames_only_when_released(self):
+        stage, _, rows = self._package()
+        rows[0].update(execution='ok', outcome='pass', summary='Hand assembly')
+        for accepted in (True, False):
+            checks, metrics, warnings = studio_outputs._summary(rows, None, accepted, hand=True)
+            job = dict(checks=checks, metrics=metrics, warnings=warnings, assembly='hand', physical_obligations=[])
+            text = studio_outputs._report(job, stage, self.report, rows, [], None, {})
+            detail = next(row['detail'] for row in checks if row['label'] == 'Fabrication files')
+            for term in ('KiCad footprint origins', 'Y is negated', 'top left', 'Supplier rotation'):
+                self.assertEqual(term in detail, accepted)
+                self.assertEqual(term in text, accepted)
 
     def test_no_supplier_preview_without_an_operator_obligation(self):
         for rotation in (dict(status='not_declared'), dict(status='ok', preview_obligations=None)):

@@ -20,6 +20,11 @@ _VIEWS = dict(perspective='Perspective', front='Front', back='Back', model='Inte
 _ASSEMBLY = {'hand': 'Hand assembly. Choose parts with the specified values and footprints.',
              'jlcpcb': 'Check availability and confirm each part, orientation and polarity in the supplier preview.'}
 _PHYSICAL = 'Supplier preview, mechanical fit, assembly inspection and bench tests remain open.'
+_HAND_POSITIONS = (
+    'Hand assembly uses KiCad footprint origins and angles. In cpl.csv, X is absolute and Y is negated (mm). '
+    'The assembly guide measures right and down from the top left of the board bounds. '
+    'Supplier rotation and centroid corrections do not apply.'
+)
 
 
 def _archive(target, root, files, *, include=()):
@@ -219,7 +224,27 @@ def _state(rows):
     return 'pass' if all(row['outcome'] == 'pass' for row in rows) else 'unknown'
 
 
-def _summary(rows, facts, accepted):
+def _profile_label(candidate, files, row):
+    """Describe only the profile the final rules check actually used."""
+    source = row['details'].get('source') or {}
+    path = source.get('path')
+    if path not in files or files[path] != source.get('sha256'):
+        return None
+    profile = read_json(retained_path(candidate, path))
+    layers = profile.get('stackup', {}).get('layers', [])
+    copper = [layer for layer in layers if layer['kind'] == 'copper']
+    weights = {layer.get('copper_weight_oz') for layer in copper}
+    scope = [f'Fabrication profile {profile["name"]}', f'as of {profile["as_of"]}']
+    if len(weights) == 1 and None not in weights:
+        scope.append(f'{next(iter(weights))} oz copper')
+    elif weights and None not in weights:
+        scope.extend(f'{layer["name"]} {layer["copper_weight_oz"]} oz' for layer in copper)
+    count = len(profile['limits'])
+    scope.append(f'{count} selected limit' if count == 1 else f'{count} selected limits')
+    return ', '.join(scope)
+
+
+def _summary(rows, facts, accepted, *, profiles=None, hand=False):
     """Short Studio summary. Preserve full check summaries in the downloadable text."""
     checks, metrics, warnings = [], [], []
 
@@ -280,13 +305,26 @@ def _summary(rows, facts, accepted):
         selected = [row for row in rows if row['kind'] in kinds]
         if not selected:
             continue
-        names = [row['details']['criterion'].split('/')[0].replace('-', ' ').capitalize()
-                 if row['kind'] == 'placement' and row['details'].get('criterion') else kinds[row['kind']]
-                 for row in selected]
+        names = []
         state = _state(selected)
+        for row in selected:
+            kind = row['kind']
+            if kind == 'placement' and row['details'].get('criterion'):
+                names.append(row['details']['criterion'].split('/')[0].replace('-', ' ').capitalize())
+            elif kind == 'fab_profile' and row['execution'] == 'ok':
+                profile = (profiles or {}).get(row['id'])
+                names.append(profile or 'Fabrication profile unavailable')
+                if not profile:
+                    warnings.append('Could not identify the checked fabrication profile. Verify the supplier limits.')
+                    if state == 'pass':
+                        state = 'warning'
+            else:
+                names.append(kinds[kind])
         if state == 'fail':
             names.extend(row['summary'] for row in selected if row.get('summary') and
                          (row['execution'] != 'ok' or row['outcome'] == 'defect'))
+        if hand and accepted and 'fab_package' in kinds:
+            names.append(_HAND_POSITIONS)
         check(label, state, ' · '.join(dict.fromkeys(names)))
 
     # A corrected CPL can pass the file checks while every placement still needs
@@ -400,6 +438,16 @@ def _report(job, stage, report, rows, limitations, facts, versions):
             if row['kind'] == 'measurements' and row['execution'] == 'ok':
                 for name, metric in row['details'].get('metrics', {}).items():
                     lines.append(f'  {name} — {metric["value"]} {metric["unit"]} ({metric["condition"]})')
+            if row['kind'] == 'fab_profile' and row['execution'] == 'ok':
+                for record in row['details'].get('constraints', []):
+                    limit = record['expected']
+                    name = limit.get('key', record['id']).removesuffix('_mm').replace('_', ' ')
+                    value = limit.get('value')
+                    if isinstance(value, list):
+                        value = ' × '.join(map(str, value))
+                    unit = ' mm' if limit.get('unit') == 'mm' else ''
+                    target = f' {value}{unit}' if value is not None else ''
+                    lines.append(f'  {name}{target} — {record["status"].replace("_", " ")}')
             ignored = row.get('details', {}).get('ignored_checks')
             if ignored:
                 lines.append('  Ignored by KiCad — ' + ', '.join(map(str, ignored)))
@@ -438,7 +486,9 @@ def _collect(run, scratch, out, *, allow_fabrication):
         released = _manufacturing(run, report, stage, scope, files, rows, out)
     groups = plan.get('placement', {}).get('groups')
     facts, views, notices, versions = studio_render.inspect(stage.candidate, scope, groups, scratch, out)
-    checks, metrics, warnings = _summary(rows, facts, accepted)
+    profiles = {row['id']: _profile_label(stage.candidate, files, row)
+                for row in rows if row['kind'] == 'fab_profile' and row['execution'] == 'ok'}
+    checks, metrics, warnings = _summary(rows, facts, accepted, profiles=profiles, hand=assembly == 'hand')
     job = dict(files=[], views=views, checks=checks, metrics=metrics, warnings=warnings + diagnostics + notices,
                assembly=assembly, bom=released, physical_obligations=_physical_obligations(run, report, stage))
     if response:

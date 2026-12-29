@@ -25,7 +25,7 @@ LABELS = {
     'requirements': 'Requirements',
     'parts': 'Parts and footprints',
     'scaffold': 'Board outline',
-    'schematic': 'Schematic and ERC',
+    'schematic': 'Schematic and netlist',
     'placement-routing': 'Placement and routing',
     'artwork': 'Silkscreen',
     'package': 'Checks and fabrication',
