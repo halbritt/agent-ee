@@ -756,6 +756,16 @@
     },
     {
       "paths": [
+        "docs/studio-preview.png"
+      ],
+      "kind": "owned-documentation",
+      "origins": [
+        "AE"
+      ],
+      "reviewed": "Browser screenshot of the local Studio starter. The concept sketch, labels and chart come from studio_assets/draft.js. No KiCad model, third-party design or user project appears."
+    },
+    {
+      "paths": [
         "LICENSE"
       ],
       "kind": "owned-documentation",

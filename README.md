@@ -4,6 +4,8 @@
 
 [Download Studio for Linux](https://github.com/halbritt/agent-ee/releases/tag/v0.2.0-rc.1) · [First board](docs/studio.md) · [Manual](docs/README.md) · [CLI](docs/cli-reference.md)
 
+![Studio's editable RC filter with a 30 × 20 mm concept sketch and the ideal response curve](docs/studio-preview.png)
+
 ## Try it
 
 Use Linux x86-64 with glibc 2.39+, Python 3.12+, KiCad 10, its Python bindings and stock libraries, NumPy, SciPy, Pillow, ngspice, Bubblewrap and Poppler. The [setup guide](docs/studio.md#start-studio) lists the packages. If your Debian or Ubuntu repositories provide KiCad 10, download the amd64 package and `SHA256SUMS` into the same folder.
