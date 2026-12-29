@@ -144,6 +144,10 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 #starter, #prose { border-top: 1px solid var(--line); padding-top: 22px; }
 #starter p { margin-top: 6px; }
 #parameters { display: grid; grid-template-columns: 1fr 1fr; gap: 19px 13px; margin-top: 22px; }
+#choose-cutoff { margin: 10px 0 0 -9px; }
+.calculator { display: grid; gap: 18px; }
+.calculator output { color: #12594c; background: #e9f7f2; border-radius: 8px; line-height: 1.6; padding: 12px 15px; }
+.calculator output.error { color: #8b3324; background: #fff2eb; }
 .control { position: relative; display: flex; align-items: center; }
 .control:has(span) input { padding-right: 38px; }
 .control input { font-variant-numeric: tabular-nums; }
@@ -196,11 +200,13 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
   border-color: #46626b;
   color: #def1ec;
   caret-color: #7ce2c3;
+  overflow-wrap: anywhere;
   font: .92rem/1.6 var(--mono);
   tab-size: 2;
   color-scheme: dark;
 }
 #source:focus { border-color: #98e1d1; outline-color: #32655b; }
+#source[aria-invalid=true] { border-color: #f9aa92; outline-color: #794336; }
 #source::placeholder { color: #abbfc3; white-space: pre-wrap; }
 .source-info { display: flex; align-items: baseline; gap: 7px 15px; flex-wrap: wrap; color: #bad0d5; font: .83rem var(--mono); }
 #source-status { flex: 1 1 190px; font: .91rem/1.5 Inter, "Segoe UI", Lato, sans-serif; color: #9be8d2; }
@@ -327,6 +333,14 @@ dd { font-size: 1.23rem; font-weight: 700; letter-spacing: -.012em; line-height:
 #chart .annotation { fill: currentColor; font-weight: bold; }
 #chart .axis { stroke: #d8e1df; }
 #chart .marker { stroke: #0d967e; stroke-dasharray: 4 3; }
+#chart { container-type: inline-size; }
+@container (max-width: 440px) {
+  #chart svg text { font-size: 21px; }
+  #chart text.mid-tick { display: none; }
+  #chart text:last-of-type { translate: 30px 0; }
+  #chart text.first-tick { text-anchor: start; }
+  #chart text.last-tick { text-anchor: end; }
+}
 #media { min-height: 445px; height: clamp(440px, 64dvh, 980px); }
 #media.expanded { position: fixed; inset: 0; height: 100dvh; min-height: 0; z-index: 2; }
 .inspecting { overflow: hidden; }

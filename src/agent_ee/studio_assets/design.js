@@ -39,7 +39,7 @@ export function designSummary(design) {
   return sections;
 }
 
-export function designEditor(readStarter, dialog) {
+export function designEditor(readStarter, dialog, validityChanged) {
   const field = $('source');
   let raw = '', baseline = '', revision = 0;
 
@@ -72,6 +72,7 @@ export function designEditor(readStarter, dialog) {
     field.setAttribute('aria-invalid', String(!!issue));
     $('source-status').textContent = issue || 'JSON parsed · Build to validate';
     $('source-status').classList.toggle('error', !!issue);
+    validityChanged();
   }
 
   function set(text) {

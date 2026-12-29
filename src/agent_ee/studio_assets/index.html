@@ -80,6 +80,7 @@
           <h2></h2>
           <p></p>
           <div id="parameters"></div>
+          <button id="choose-cutoff" type="button" class="quiet"><svg aria-hidden="true"><use href="#pulse"/></svg>Set resistance from cutoff</button>
         </div>
         <div id="prose" hidden>
           <label class="field" for="requirements">Design brief
@@ -108,7 +109,7 @@
             </div>
           </div>
           <input id="import-design" type="file" accept=".json,application/json" hidden>
-          <textarea id="source" required disabled aria-describedby="source-status" rows="24" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste your design JSON, open a local file or use the starter."></textarea>
+          <textarea id="source" required disabled aria-describedby="source-status" rows="24" wrap="soft" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste your design JSON, open a local file or use the starter."></textarea>
           <div class="source-info">
             <span id="source-status" role="status"></span>
             <span id="source-cursor"></span>
@@ -247,6 +248,20 @@
     </div>
   </main>
   <p id="live" role="status" class="sr-only"></p>
+  <template id="cutoff-form">
+    <form id="tune" class="calculator">
+      <p id="filter-info"></p>
+      <label class="field">Target cutoff
+        <span class="control"><input id="target-hz" type="number" inputmode="decimal" step="any" required><span>Hz</span></span>
+      </label>
+      <label class="field">Resistor choices
+        <select id="series"><option value="E24">Standard values (E24)</option><option value="integer">Whole ohms</option></select>
+      </label>
+      <output id="match" for="target-hz series"></output>
+      <button class="primary" id="apply-cutoff" type="submit">Apply resistance</button>
+    </form>
+  </template>
+
   <dialog id="dialog" aria-labelledby="dialog-title">
     <div class="panel-title">
       <h2 id="dialog-title"></h2>

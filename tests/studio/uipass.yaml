@@ -15,6 +15,18 @@ surfaces:
       starter:
         route: /fixture/
         ready: '#drawing svg'
+      cutoff:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#choose-cutoff'}
+          - {type: fill, selector: '#target-hz', value: '1000'}
+        ready: '#match:not(.error)'
+      frequency-range:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#choose-cutoff'}
+          - {type: fill, selector: '#target-hz', value: '100000000'}
+        ready: '#match.error'
       circuit:
         route: /fixture/
         actions:

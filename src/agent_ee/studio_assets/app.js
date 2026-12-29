@@ -1,6 +1,6 @@
 import { $, element, save } from './dom.js';
 import { designEditor } from './design.js';
-import { showDraft } from './draft.js';
+import { showDraft, chooseCutoff } from './draft.js';
 import { showMedia, closeMedia, snapshot } from './preview.js';
 import { renderReport } from './report.js';
 
@@ -135,7 +135,17 @@ function applyHealth() {
       }
     }, 4000);
   }
-  $('start').disabled = posting || !!busy || !config.ready || (mode === 'prose' && !config.prose);
+  updateStart();
+}
+
+function updateStart() {
+  if (!config) return;
+  const invalid = mode === 'design' && !$('source').validity.valid;
+  $('start').disabled = posting || config.jobs.some(active) || !config.ready ||
+    (mode === 'prose' && !config.prose) || invalid;
+  $('privacy').textContent = mode === 'prose'
+    ? config.prose ? 'Uses your Codex subscription' : 'Generation is off · You can save the brief'
+    : invalid ? 'Fix the design JSON before building' : 'Runs locally without a model';
 }
 
 async function checkTools() {
@@ -211,7 +221,8 @@ function inputValues() {
   }));
 }
 
-const source = designEditor(() => api('starter', { values: inputValues() }), dialog);
+const source = designEditor(() => api('starter', { values: inputValues() }), dialog, updateStart);
+$('choose-cutoff').onclick = () => chooseCutoff(dialog);
 
 function reset(job) {
   for (const field of config.starter.fields) {
@@ -237,7 +248,6 @@ function switchMode(nextMode) {
   $('starter').hidden = mode !== 'starter';
   $('prose').hidden = $('requirements').disabled = !prose;
   for (const field of config.starter.fields) $('value-' + field.id).disabled = mode !== 'starter';
-  $('privacy').textContent = prose ? 'Uses your Codex subscription' : 'Runs locally without a model';
   choose($('modes'), one('[data-mode="' + mode + '"]'));
   applyHealth();
   updateDesign();

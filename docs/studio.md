@@ -47,8 +47,10 @@ Leave the terminal open. If the browser does not open, copy the private loopback
 1. On **New board**, start with the RC low-pass filter. Keep the defaults for a 30 × 20 mm board with two headers, a 10 kΩ resistor and a 100 nF capacitor. Try other values or dimensions. The sketch shows the idea before placement.
 2. Select **Build board**. The local tools resolve parts, draw the schematic, place components, route copper, check the saved project and generate output files. A failed build shows where it stopped. If a schematic exists, inspect the draft and available diagnostics.
 3. Compare the schematic, copper layers and 3D views. Check that square pin 1 carries IN on J1 and OUT on J2. Pin 2 on each header is ground. The default ideal filter has a 1 ms time constant. Its response to a 1 V step should reach about 0.632 V after 1 ms and 0.993 V after 5 ms. The simulation assumes ideal components with no output load.
-4. Open **Nets**, search for a net or pin and select a pad, trace or via. Hide either copper layer to follow connections. This map shows trace centerlines and pad centers. Check the copper plots and Gerbers for the pad shapes and filled zones.
+4. Open **Nets**, search for a net or pin and select a pad, trace or via. Hide either copper layer to follow connections. The map shows trace centerlines, pad outlines and holes. Where KiCad cannot supply a pad outline, the map marks its center. Check the copper plots and Gerbers for the final shapes and filled zones.
 5. Download **KiCad project**, extract the whole ZIP and open the `.kicad_pro` file. Keep its model and library folders beside it. **Build tool versions** lists the program and router revisions used. Use **Builds** to return to a design or start another version.
+
+To start with a frequency, select **Set resistance from cutoff**. Keep your capacitor value and enter a target in hertz. Studio compares the resulting ideal cutoff for the [standard E24 resistor values](https://www.vishay.com/docs/28372/e-series.pdf) or rounds the calculated resistance to whole ohms. Read the predicted frequency and difference from your target, then choose **Apply resistance**. The estimate uses `1 / (2πRC)`. Actual parts have tolerance, and attached circuits can change the response.
 
 To build from a terminal, choose a new output directory each time.
 

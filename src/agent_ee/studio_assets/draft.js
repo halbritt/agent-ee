@@ -9,6 +9,68 @@ function units(value, unit) {
   return number.format(value / scale) + ' ' + prefix + unit;
 }
 
+// IEC 60063 nominal values, one decade. The chosen value is still a design
+// parameter. Component availability, tolerance and loading are separate.
+const E24 = [10,11,12,13,15,16,18,20,22,24,27,30,33,36,39,43,47,51,56,62,68,75,82,91];
+
+export function resistorFor(hz, nf, min, max, series) {
+  const k = 1 / (2 * Math.PI * nf * 1e-9);
+  const ideal = k / hz;
+  if (!(Number.isFinite(ideal) && Math.round(ideal) >= min && Math.round(ideal) <= max)) return null;
+  const choices = [];
+  if (series === 'E24') {
+    for (let scale = 1; scale * 10 <= max; scale *= 10) {
+      for (const value of E24) choices.push(value * scale);
+    }
+  } else choices.push(Math.round(ideal));
+  let best = null;
+  for (const r of choices) {
+    if (r < min || r > max) continue;
+    const error = (k / r / hz - 1) * 100;
+    if (!best || Math.abs(error) < Math.abs(best.error)) best = { r, hz: k / r, error };
+  }
+  return best;
+}
+
+export function chooseCutoff(dialog) {
+  const r = $('value-resistance_ohm'), c = $('value-capacitance_nf');
+  if (!c.reportValidity()) return;
+  const nf = c.valueAsNumber, min = Number(r.min), max = Number(r.max);
+  const k = 1 / (2 * Math.PI * nf * 1e-9);
+  dialog('Choose a cutoff', $('cutoff-form').content.cloneNode(true));
+  const target = $('target-hz'), form = $('tune'), message = $('match');
+  $('filter-info').textContent = 'Keep the ' + nf + ' nF capacitor and choose R1 for the ideal unloaded filter.';
+  if (r.validity.valid) target.value = String(Number((k / r.valueAsNumber).toPrecision(8)));
+  function update() {
+    const value = resistorFor(target.valueAsNumber, nf, min, max, $('series').value);
+    $('apply-cutoff').disabled = !value;
+    message.classList.toggle('error', !value);
+    if (!value) {
+      message.textContent = 'For this capacitor, choose a cutoff between ' + units(k / max, 'Hz') +
+        ' and ' + units(k / min, 'Hz') + ' or change the capacitance.';
+      return null;
+    }
+    const delta = Math.abs(value.error) < .005 ? 'within 0.005% of target' :
+      Math.abs(value.error).toFixed(2) + '% ' + (value.error > 0 ? 'above' : 'below') + ' target';
+    message.textContent = 'R1 at ' + value.r.toLocaleString('en-US') + ' Ω gives ' +
+      units(value.hz, 'Hz') + ', ' + delta + '.';
+    return value.r;
+  }
+  form.oninput = update;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const resistance = update();
+    if (!resistance) return;
+    r.value = resistance;
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    $('dialog').close();
+    r.focus();
+  };
+  update();
+  target.focus();
+  target.select();
+}
+
 // Draft diagrams interpolate only bounded numbers from the known starter and
 // literal component labels. Never insert the project name or server text here.
 function outline(width, height) {
@@ -131,11 +193,12 @@ function graph(cutoff) {
     x(i/160).toFixed(2) + ',' + y(i/160).toFixed(2)).join(' ');
   const labels = [0, .25, .5, .75, 1].map((f) => `
       <path d="M${x(f)} 15V120" class="${f === .5 ? 'marker' : 'axis'}"/>
-      <text x="${x(f)}" y="145">${units(cutoff * 10 ** (f*4 - 2), 'Hz')}</text>`).join('');
+      <text class="${f === 0 ? 'first-tick' : f === 1 ? 'last-tick' : f === .5 ? 'center-tick' : 'mid-tick'}"
+        x="${x(f)}" y="145">${units(cutoff * 10 ** (f*4 - 2), 'Hz')}</text>`).join('');
   $('chart').innerHTML = `<svg viewBox="0 0 584 154" role="img" aria-label="Ideal low-pass magnitude. Minus three decibels at ${units(cutoff, 'Hz')}, with a high-frequency slope of minus twenty decibels per decade.">
     <defs><linearGradient id="wash" x2="0" y2="100%"><stop stop-color="#27ac89" stop-opacity=".22"/><stop offset="1" stop-color="#27ac89" stop-opacity="0"/></linearGradient></defs>
     <path class="axis" d="M54 27H532M54 72H532M54 117H532"/>
-    <text x="20" y="32">0 dB</text><text x="20" y="77">−20</text><text x="20" y="122">−40</text>
+    <text x="26" y="32">0 dB</text><text x="26" y="77">−20</text><text x="26" y="122">−40</text>
     ${labels}
     <polygon points="54,118 ${line} 532,118" fill="url(#wash)"/>
     <polyline points="${line}" stroke="currentColor" fill="none" stroke-width="3"/>
