@@ -184,6 +184,19 @@ date` and `TF.CreationDate` comments, and the stats date. Each pattern must
 occur exactly once per file. Any other remaining date text makes the output
 malformed. The zip is byte-identical for the same zlib implementation.
 
+### Via treatment
+
+The exporter checks the via drill against the oriented size rectangle of
+each pad on the front or back copper or paste layers. KiCad locates the pad
+center relative to the footprint and gives its angle relative to the board.
+The fabrication check uses the same geometry and requires filling and
+capping at detected sites.
+
+Inspect the copper, solder mask and drills together before ordering. A
+rectangle can include space outside a curved pad and miss extensions on a
+custom pad. Check the via annulus and the supplier's spacing and treatment
+requirements separately.
+
 ### BOM
 
 Part bindings come from the native XML netlist of the prerequisite, never from

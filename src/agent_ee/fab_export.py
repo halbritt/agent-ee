@@ -681,14 +681,15 @@ def extract_board_via_in_pad(board_bytes):
             if not any(l in layers for l in ('F.Cu', 'B.Cu', 'F.Paste', 'B.Paste')):
                 continue
             px, py = float(pat[0][1]), float(pat[0][2])
-            prot = float(pat[0][3]) if len(pat[0]) > 3 else 0.0
+            # In a saved board only the pad center is footprint-local.
+            # KiCad stores the pad angle in board coordinates on both sides.
+            pad_angle = float(pat[0][3]) if len(pat[0]) > 3 else 0.0
             sx, sy = float(psize[0][1]), float(psize[0][2])
             rx, ry = kicad_rotate(px, py, frot)
             cpx, cpy = fx + rx, fy + ry
-            tot_rot = frot + prot
             for v in vias:
                 dx, dy = v['vx'] - cpx, v['vy'] - cpy
-                lx, ly = kicad_unrotate(dx, dy, tot_rot)
+                lx, ly = kicad_unrotate(dx, dy, pad_angle)
                 cx = max(-sx / 2.0, min(sx / 2.0, lx))
                 cy = max(-sy / 2.0, min(sy / 2.0, ly))
                 dist = math.hypot(lx - cx, ly - cy)

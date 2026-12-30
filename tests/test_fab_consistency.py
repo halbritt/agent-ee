@@ -33,7 +33,7 @@ from agent_ee.candidate import capture
 from agent_ee.capabilities import describe_check
 from agent_ee.checks import parse_xml_netlist, run_checks
 from agent_ee.executor import SANDBOX_PATH, execute
-from agent_ee.fab_export import header_records
+from agent_ee.fab_export import extract_board_via_in_pad, header_records
 from agent_ee.findings import adjudicate, collect_findings
 from agent_ee.kicad_embedded import decompress, kicad_checksum, records, verify
 from agent_ee.models3d import STOCK_REPOSITORY
@@ -1098,6 +1098,28 @@ class FabConsistencyTests(FabCase):
             with self.subTest(roots=roots):
                 stock[3]['params']['model_libraries'] = roots
                 self.assertEqual(describe(stock)['status'], 'unsupported')
+
+
+class ViaInPadRotationTests(unittest.TestCase):
+    def test_drill_uses_absolute_pad_angle_and_rotated_center(self):
+        # The local pad center is (2, 0). Its two-millimeter axis runs
+        # vertically in the first two cases and horizontally in the last.
+        # Only the first drill in each pair grazes the copper.
+        for side, footprint, angle, touching, clear in (
+            ('F', 90, '90', (10, 9.1), (10.8, 8)),
+            ('B', -90, '270', (10, 13.1), (10.8, 12)),
+            ('F', -90, '', (11.1, 12), (10, 12.8)),
+        ):
+            with self.subTest(side=side, footprint=footprint, angle=angle):
+                board = f'''(kicad_pcb
+                    (footprint "Device" (layer "{side}.Cu") (at 10 10 {footprint})
+                        (property "Reference" "R1")
+                        (pad "1" smd rect (at 2 0 {angle}) (size 2 1) (layers "{side}.Cu")))
+                    (via (at {touching[0]} {touching[1]}) (drill 0.3))
+                    (via (at {clear[0]} {clear[1]}) (drill 0.3)))'''
+                sites = extract_board_via_in_pad(board.encode())
+                self.assertEqual([(site['position_mm'], site['protected']) for site in sites],
+                                 [(list(touching), False)])
 
 
 class CoordinatePrecisionTests(unittest.TestCase):
