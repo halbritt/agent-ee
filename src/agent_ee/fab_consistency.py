@@ -31,14 +31,12 @@ import json
 import math
 import os
 import re
-import shutil
 import zipfile
 import xml.etree.ElementTree as ET
 from decimal import Decimal, DecimalException
 from pathlib import PurePosixPath
 
-from . import kicad_embedded, models3d
-from .executor import SANDBOX_PATH
+from . import fab_export, kicad_embedded, models3d
 from .fab_export import (BOM_COLUMNS as BOM_HEADER, CPL_COLUMNS as CPL_HEADER, RULE_FIELDS,
                          assembly_exclusions, verify_jlc_templates, load_verified_manifest,
                          ManifestError as Malformed, LEGACY_SCHEMAS)
@@ -240,8 +238,7 @@ def geometry_footprints(ctx):
 
 def pinned_kicad_cli():
     """(path, sha256) of the kicad-cli the executor sandbox resolves, or None."""
-    path = shutil.which('kicad-cli', path=SANDBOX_PATH)
-    return (path, digest(path)) if path else None
+    return fab_export.kicad_cli_identity()
 
 
 def sealed_versions(ctx, eid, export_result):

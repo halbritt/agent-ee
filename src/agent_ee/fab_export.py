@@ -60,6 +60,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
 
+from .executor import SANDBOX_PATH
 from .storage import digest, read_json, write_json
 
 SCHEMA = 'agent-ee.fab-manifest/2'
@@ -81,7 +82,6 @@ CPL_COLUMNS = ['Designator', 'Mid X', 'Mid Y', 'Layer', 'Rotation']
 CPL_HEADER_SHA256 = 'a0c9c7a05b6e7da703ac94f05571e80788acd7f407de2447a2d3de5603988d0f'
 CPL_TEMPLATE_SHA256 = 'b0a48546b45eb5d72bb22499b5ba3e50311d45cb66a0ca94674027754b8af9a1'
 POS_HEADER = ['Ref', 'Val', 'Package', 'PosX', 'PosY', 'Rot', 'Side']
-SANDBOX_PATH = '/usr/local/bin:/usr/bin:/bin'
 LCSC_RE = re.compile(r'^C[1-9][0-9]*$')
 REF_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 NUMBER_RE = re.compile(r'^-?\d+(?:\.\d+)?$')
@@ -1642,6 +1642,12 @@ def _variant_record(ctx, prior, variant):
             **record}
 
 
+def kicad_cli_identity():
+    """Resolve the executable and read its bytes on each native boundary."""
+    path = shutil.which('kicad-cli', path=SANDBOX_PATH)
+    return (path, digest(path)) if path else None
+
+
 def _export(ctx, board, board_rel, board_sha, facts, layers, rows, flagged, fab, rule, excluded, parts, probes):
     details = ctx.result['details']
     variant = details.get('bom_variant')
@@ -1649,10 +1655,10 @@ def _export(ctx, board, board_rel, board_sha, facts, layers, rows, flagged, fab,
     version = (version_dir / 'stdout.log').read_text(errors='replace').strip()
     if not version or '\n' in version:
         raise _error('malformed', f'kicad-cli version output {version!r} is not one version line')
-    tool_path = shutil.which('kicad-cli', path=SANDBOX_PATH)
-    if not tool_path:
+    identity = kicad_cli_identity()
+    if identity is None:
         raise _error('unavailable', 'kicad-cli is not on the sandbox PATH')
-    tool = {'path': tool_path, 'version': version, 'sha256': digest(tool_path)}
+    tool = {'path': identity[0], 'version': version, 'sha256': identity[1]}
     details['kicad_cli'] = tool
 
     stats_dir = _step(ctx, 'stats', ['kicad-cli', 'pcb', 'export', 'stats', '--format', 'json',

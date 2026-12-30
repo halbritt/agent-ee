@@ -13,12 +13,15 @@ from agent_ee.checks import CheckError, Ctx
 from agent_ee.storage import json_bytes, read_json, write_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'fixtures/fab-records/retained.zip'
+# Host executable used to replay the archived process outputs in f37d9ae7.
+# Independently recorded on the 2026-11-09 matched router run (see fixture README).
+REPLAY_EXECUTABLE = ('/usr/bin/kicad-cli', 'a2625a7d5c3fc5be5e892927d0c0580ff1583f7afff32fc6e0f615bd316a7481')
 
 
 class FabRecordIdentityTests(unittest.TestCase):
     def test_retained_package_and_consistency_records_keep_exact_bytes(self):
-        # The oracle predates AGENTEE-544. Only the native process and wall clock
-        # boundaries are replayed; no check, parser, gate or record writer is patched.
+        # Replay the native executable lookup, process and wall clock.
+        # All checks, parsers and record writers run.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             with zipfile.ZipFile(FIXTURE) as archive:
@@ -26,6 +29,7 @@ class FabRecordIdentityTests(unittest.TestCase):
             run = root / 'run'
             saved = root / 'native'
             manifest = read_json(root / 'manifest.json')
+            self.enterContext(patch.object(fab_export, 'kicad_cli_identity', return_value=REPLAY_EXECUTABLE))
 
             class Replay(native_run.Recorded):
                 def run(self, intent, **kwargs):
