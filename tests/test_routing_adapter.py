@@ -1,12 +1,48 @@
 """Declared pair request and honest coverage, independent of routing completeness."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from agent_ee import kicad_route_attempt as attempt
 from agent_ee import routing_adapter
 from tests.toolchain import require_kicad_route
+
+
+class NativeEnvironmentTests(unittest.TestCase):
+    command = ['kicad-route-engine', 'route-native', 'entrée.kicad_pcb', '基板.kicad_pcb']
+
+    def test_only_the_router_temporary_parent_changes_and_is_cleaned_after_a_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "Board builder's bench" / '試験 Ω'
+            env = routing_adapter.board_route_env(Path(tmp) / 'checkout', home)
+            saved = env.copy()
+            with self.assertRaises(InterruptedError):
+                with routing_adapter.route_process_env(self.command, env) as child:
+                    private = Path(child['TMPDIR'])
+                    self.assertTrue(str(private).isascii())
+                    self.assertEqual(private.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual(child, dict(saved, TMPDIR=str(private)))
+                    (private / 'incomplete').touch()
+                    raise InterruptedError
+            self.assertFalse(private.exists())
+            self.assertEqual(env, saved)
+            self.assertTrue(home.is_dir())
+
+    def test_explicit_or_inherited_tmp_and_non_native_commands(self):
+        env = {'TMPDIR': '/work/routing/tmp'}
+        with routing_adapter.route_process_env(self.command, env) as normal:
+            self.assertIs(normal, env)
+        with patch.dict(os.environ, TMPDIR='/tmp/Étude'):
+            with routing_adapter.route_process_env(['python3', 'route.py']) as legacy:
+                self.assertIsNone(legacy)
+            with routing_adapter.route_process_env(self.command) as child:
+                self.assertTrue(child['TMPDIR'].isascii())
+                self.assertEqual(child['HOME'], os.environ['HOME'])
+                self.assertEqual(os.environ['TMPDIR'], '/tmp/Étude')
+            self.assertFalse(Path(child['TMPDIR']).exists())
 
 
 class PairCoverageTests(unittest.TestCase):

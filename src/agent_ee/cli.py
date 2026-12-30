@@ -149,6 +149,7 @@ def tool_report(checks_only=False, router_checkout=None):
     # Package entry points may run in a venv that cannot see system pcbnew.
     probes['python3'] = [sys.executable, '--version']
     probes['pcbnew'] = [sys.executable, '-c', 'import pcbnew; print(pcbnew.GetBuildVersion())']
+    from .native_run import kicad_cli_environment
     from .placement_rust_runtime import resolve_executable
     from .placement_runtime import PlanningProcessError
     try:
@@ -164,7 +165,8 @@ def tool_report(checks_only=False, router_checkout=None):
             skipped[name] = "not probed with --checks-only; reviews and adjudication still require it"
             continue
         try:
-            p = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            with kicad_cli_environment(command) as env:
+                p = subprocess.run(command, capture_output=True, text=True, timeout=15, env=env)
         except (OSError, subprocess.TimeoutExpired) as exc:
             checks[name] = {"error": str(exc)}
             continue

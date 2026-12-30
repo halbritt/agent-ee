@@ -650,6 +650,37 @@ def _digests(record, output, stderr):
     record.setdefault("stderr_sha256", hashlib.sha256(stderr).hexdigest())
 
 
+@contextlib.contextmanager
+def kicad_cli_environment(argv, env=None):
+    """Let host KiCad open the user's directories under ASCII names.
+
+    KiCad 10 can reject a non-ASCII HOME as empty, or write preferences in
+    the current directory if it cannot decode a settings path. This happens
+    even for `kicad-cli version`. Sandbox runs already use an isolated home.
+    """
+    if Path(argv[0]).name != "kicad-cli":
+        yield env
+        return
+    source = os.environ if env is None else env
+    keys = ("HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "KICAD_CONFIG_HOME")
+    paths = {key: Path(source[key]) for key in keys if not source.get(key, "").isascii()}
+    if not paths:
+        yield env
+        return
+    with tempfile.TemporaryDirectory(prefix="agent-ee-kicad-", dir="/tmp") as scratch:
+        child = dict(source)
+        for key, path in paths.items():
+            if not path.is_absolute():
+                continue
+            if key != "HOME":
+                # The target of a directory symlink must exist on first use.
+                path.mkdir(parents=True, mode=0o700, exist_ok=True)
+            alias = Path(scratch) / key
+            alias.symlink_to(path, target_is_directory=True)
+            child[key] = str(alias)
+        yield child
+
+
 class Host:
     """A host process in its own group. No sandbox: only for runs the sandbox cannot host."""
 
@@ -665,7 +696,7 @@ class Host:
             raise ValueError("a sink run keeps its stream in the sink; it writes no record files (work=None)")
         forget_scope()
         try:
-            with _records(work) as opened:
+            with _records(work) as opened, kicad_cli_environment(intent.argv, intent.env) as env:
                 def finish(fields, output, stderr):
                     record = {"argv": list(intent.argv), "isolation": "host", "timeout_s": timeout, **fields}
                     record.setdefault("duration_s", 0.0)
@@ -674,7 +705,7 @@ class Host:
                     return Execution(record, output, stderr)
 
                 return _supervised(finish, intent.argv, timeout=timeout, stdin=intent.stdin, cancel=cancel,
-                                   env=intent.env, cwd=intent.cwd, on_line=on_line, on_launch=on_launch,
+                                   env=env, cwd=intent.cwd, on_line=on_line, on_launch=on_launch,
                                    on_tick=on_tick, stop_grace=intent.stop_grace_s, sink=sink, stderr_sink=stderr_sink,
                                    merge_stderr=intent.merge_stderr)
         finally:

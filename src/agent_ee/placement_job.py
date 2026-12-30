@@ -1976,8 +1976,9 @@ def _route_attempt(route_dir, *, argv, env, clock, cancel_dir):
     with open(route_dir / 'kicad-route.stdout', 'wb') as out, open(route_dir / 'kicad-route.stderr', 'wb') as err:
         if native:
             try:
-                with routing_adapter.re01_enforced():
-                    done = _run_child(argv, clock=clock, cancel_dir=cancel_dir, stdout=out, stderr=err, env=env, cwd=route_dir)
+                with routing_adapter.re01_enforced(), routing_adapter.route_process_env(argv, env) as child_env:
+                    done = _run_child(argv, clock=clock, cancel_dir=cancel_dir, stdout=out, stderr=err,
+                                      env=child_env, cwd=route_dir)
             except routing_adapter.RE01OwnershipError as exc:
                 raise EnvironmentFailure('routing-preflight', str(exc)) from exc
         else:

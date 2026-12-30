@@ -1199,8 +1199,8 @@ def stage_routing(stage, state, options):
                 output_board=out_board, operation_result=op_result_path, save_request=op_request_path)
         except ValueError as exc:
             raise StageFailure(str(exc)) from exc
-        with routing_adapter.re01_enforced():
-            command = stage.run(argv, cwd=project, timeout=1500, label='kicad-route-engine')
+        with routing_adapter.re01_enforced(), routing_adapter.route_process_env(argv) as env:
+            command = stage.run(argv, cwd=project, timeout=1500, env=env, label='kicad-route-engine')
         stage.receipt['details']['kicad_route_exit'] = command['exit_code']
         bound = routing_adapter.bind_board_attempt(out, argv, command['exit_code'])
         if op_result_path.is_file():

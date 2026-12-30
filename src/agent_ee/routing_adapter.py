@@ -18,9 +18,11 @@ unconnected items, copper-width/1, compiled routing rules) before anything is
 accepted.
 """
 
+from contextlib import contextmanager
 import json
 import os
 import re
+import tempfile
 from pathlib import Path, PurePosixPath
 
 from . import kicad_route_attempt as attempt
@@ -1312,6 +1314,24 @@ def new_via_count(record):
         return int(json.loads(Path(record['result_path']).read_bytes())['routing']['stats']['new_vias'])
     except (KeyError, OSError, TypeError, ValueError):
         return None
+
+
+@contextmanager
+def route_process_env(argv, env=None):
+    """Keep KiCad's per-operation startup directory usable in Unicode workspaces.
+
+    The Rust engine creates a private KiCad HOME inside its TMPDIR. KiCad 10
+    can report that HOME is empty if its pathname contains a non-ASCII byte,
+    even when the same path is valid for opening and saving the board. Give
+    just this invocation an ASCII temporary parent. Leave the user's home,
+    project paths and the normal sandbox /work layout alone.
+    """
+    source = os.environ if env is None else env
+    if 'route-native' not in argv or source.get('TMPDIR', '').isascii():
+        yield env
+        return
+    with tempfile.TemporaryDirectory(prefix='agent-ee-kicad-', dir='/tmp') as scratch:
+        yield dict(source, TMPDIR=scratch)
 
 
 def board_route_env(checkout, home):

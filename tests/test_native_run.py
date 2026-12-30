@@ -323,6 +323,51 @@ class HostTest(unittest.TestCase):
     def host(self, code, **intent):
         return Intent('probe', ['/usr/bin/python3', '-c', code], isolation='host', **intent)
 
+    def test_host_kicad_can_find_the_same_non_ascii_home_and_cleans_up(self):
+        home = self.root / "Étude Ω"
+        home.mkdir()
+        (home / 'config').write_text("user setting")
+        # Inspect the exact environment and lifetime seen by the executable.
+        cli = self.root / "kicad-cli"
+        cli.write_text('#!/bin/sh\necho "$HOME"\ncat "$HOME/config"\n')
+        cli.chmod(0o700)
+        source = dict(os.environ, HOME=str(home))
+        run = Intent('probe', [cli, 'version'], isolation='host', env=source, timeout=15)
+        result = native_run.run(run, work=None)
+        self.assertEqual(result['exit_code'], 0)
+        alias, setting = result.stdout.decode().splitlines()
+        self.assertTrue(alias.isascii())
+        self.assertEqual(setting, 'user setting')
+        self.assertFalse(Path(alias).parent.exists())
+        self.assertEqual(source['HOME'], str(home))
+        self.assertEqual((home / 'config').read_text(), setting)
+
+    def test_home_alias_is_scoped_to_host_kicad_and_removed_after_errors(self):
+        source = {'HOME': str(self.root / '基板')}
+        with native_run.kicad_cli_environment(['ngspice'], source) as env:
+            self.assertIs(env, source)
+        ascii_env = {'HOME': '/work'}
+        with native_run.kicad_cli_environment(['kicad-cli'], ascii_env) as env:
+            self.assertIs(env, ascii_env)
+        with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+            with native_run.kicad_cli_environment(['kicad-cli'], source) as env:
+                alias = Path(env['HOME'])
+                self.assertEqual(alias.readlink(), Path(source['HOME']))
+                raise RuntimeError('interrupted')
+        self.assertFalse(alias.parent.exists())
+
+    def test_kicad_keeps_explicit_unicode_settings_and_cache_directories(self):
+        source = {key: str(self.root / 'Étude' / key) for key in
+                  ('XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'KICAD_CONFIG_HOME')}
+        source['HOME'] = '/work'
+        with native_run.kicad_cli_environment(['kicad-cli', 'version'], source) as env:
+            self.assertEqual(env['HOME'], '/work')
+            for key in source.keys() - {'HOME'}:
+                self.assertTrue(env[key].isascii())
+                self.assertTrue(Path(source[key]).is_dir())
+                self.assertTrue(Path(env[key]).samefile(source[key]))
+        self.assertTrue(Path(source['KICAD_CONFIG_HOME']).is_dir())
+
     def test_output_exit_stdin_and_records(self):
         lines = []
         record = native_run.run(self.host('import sys; d=sys.stdin.read(); print(d); print("e", file=sys.stderr);'

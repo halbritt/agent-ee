@@ -46,7 +46,7 @@ class NativeStarterTests(unittest.TestCase):
 
     def test_offline_rc_starter_produces_checked_kicad_and_hand_assembly_files(self):
         require_toolchain(native=True)
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="Board builder's bench – 基板 ")))
         job = root / "job"
         with patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network request")):
             plan = studio_intent.prepare_starter({}, root / "bundle")

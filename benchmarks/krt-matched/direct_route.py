@@ -92,7 +92,8 @@ def main():
     _ensure_native_parent_dirs(out, argv)
     env = routing_adapter.board_route_env(checkout, out / 'home')
     start = time.monotonic()
-    proc = subprocess.run(argv, env=env, capture_output=True, text=True)
+    with routing_adapter.route_process_env(argv, env) as child_env:
+        proc = subprocess.run(argv, env=child_env, capture_output=True, text=True)
     (out / 'kicad-route.stdout').write_text(proc.stdout)
     (out / 'kicad-route.stderr').write_text(proc.stderr)
     record = {'argv': argv, 'exit_code': proc.returncode, 'elapsed_s': round(time.monotonic() - start, 1), 'board': None}
