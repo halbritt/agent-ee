@@ -293,7 +293,8 @@ def resolve_kicad_route_checkout(explicit=None):
         return Path(env).expanduser()
     repo_root = _agent_ee_repo_root()
     native = repo_root / 'crates/kicad-route'
-    if (native / 'rust-engine/target/release/kicad-route-engine').is_file():
+    if ((native / 'rust-engine/target/release/kicad-route-engine').is_file()
+            or (repo_root / 'RELEASE.json').is_file()):
         return native
     sandbox_checkout = Path(SANDBOX['checkout'])
     if sandbox_checkout.is_dir():
@@ -4088,6 +4089,24 @@ def adapter_claim(commit):
     return {'compatibility': f'kicad-route@{commit if isinstance(commit, str) and COMMIT.match(commit) else "unknown"}'}
 
 
+def _check_release_engine(checkout, engine):
+    """Catch an incomplete upgrade of an installed package. Source builds and
+    explicitly supplied developer engines have their own reported digests."""
+    if not bundled_router(checkout) or checkout.parent.name != 'crates':
+        return
+    release = checkout.parent.parent / 'RELEASE.json'
+    if not release.is_file() or any(os.environ.get(var, '').strip() for var in
+                                    ('AGENT_EE_KICAD_ROUTE_ENGINE', 'KICAD_ROUTE_ENGINE_BIN')):
+        return
+    try:
+        expected = json.loads(release.read_bytes())['engines']['kicad-route-engine']
+        observed = digest(engine)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        return f'Cannot verify kicad-route-engine against RELEASE.json: {exc}'
+    if expected != observed:
+        return 'kicad-route-engine differs from RELEASE.json. Reinstall the package or extract into a new folder.'
+
+
 def preflight(checkout, state, backend, *, mounted_at):
     """The one precondition sequence of a router run, host-side and in the sandbox.
 
@@ -4108,8 +4127,14 @@ def preflight(checkout, state, backend, *, mounted_at):
             problems.append('missing kicad-route LICENSE')
         engine_bin = resolve_kicad_route_engine(checkout)
         if engine_bin is None or not engine_bin.is_file() or not os.access(engine_bin, os.X_OK):
-            problems.append('missing executable kicad-route-engine binary' + (
-                ' (run scripts/build_native.py)' if bundled_router(checkout) else ''))
+            hint = ''
+            if bundled_router(checkout):
+                hint = (' (reinstall the package or extract into a new folder)'
+                        if (checkout.parent.parent / 'RELEASE.json').is_file()
+                        else ' (run scripts/build_native.py)')
+            problems.append('missing executable kicad-route-engine binary' + hint)
+        elif error := _check_release_engine(checkout, engine_bin):
+            problems.append(error)
         try:
             separate_manifest = (state.resolve() != checkout.resolve() and (state / 'manifest.json').is_file())
         except OSError:

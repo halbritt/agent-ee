@@ -1,4 +1,5 @@
 """The release uses its own router without Git or a sibling checkout."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -71,6 +72,26 @@ class BundledRouter(unittest.TestCase):
         self.assertEqual(router.resolve_kicad_route_checkout(), self.router)
         self.engine.unlink()
         self.assertEqual(router.resolve_kicad_route_checkout(), stale)
+
+    def test_release_engine_must_match_the_download_after_an_overlay(self):
+        release = self.base / 'app/RELEASE.json'
+        release.write_text(json.dumps({'engines': {self.engine.name: router.digest(self.engine)}}))
+        self.assertEqual(routing_adapter.preflight()['problems'], [])
+        self.engine.write_bytes(b'executable from earlier download')
+        self.assertIn('differs from RELEASE.json', ' '.join(routing_adapter.preflight()['problems']))
+        override = self.base / 'custom-router'
+        override.write_bytes(b'explicit developer build')
+        override.chmod(0o755)
+        with patch.dict(os.environ, AGENT_EE_KICAD_ROUTE_ENGINE=str(override)):
+            probe = routing_adapter.preflight()
+            self.assertEqual(probe['problems'], [])
+            self.assertEqual(probe['engine_sha256'], router.digest(override))
+        release.write_text('{}')
+        self.assertIn('RELEASE.json', ' '.join(routing_adapter.preflight()['problems']))
+        self.engine.unlink()
+        (self.base / 'sandbox').mkdir()
+        self.assertEqual(router.resolve_kicad_route_checkout(), self.router)
+        self.assertIn('missing executable', ' '.join(routing_adapter.preflight()['problems']))
 
     def test_no_mixing_with_external_or_sandbox_engine(self):
         external = self.base / 'external'
