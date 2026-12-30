@@ -341,10 +341,10 @@ def _summary(rows, facts, accepted, *, profiles=None, hand=False):
     if facts:
         below = len(route['below_class'])
         status = 'warning' if below else 'pass' if route['tracks'] or route['vias'] else 'unknown'
-        check('Net-class sizes', status, f'{route["tracks"]} segments and arcs · {route["vias"]} vias · '
-              f'{below} below class size')
+        segments = '1 segment or arc' if route['tracks'] == 1 else f'{route["tracks"]} segments and arcs'
+        check('Net-class sizes', status, f'{segments} · {count(route["vias"], "via")} · {below} below class size')
         if below:
-            warnings.append(f'{below} copper features are smaller than their net-class settings. See checks.txt.')
+            warnings.append(f'{count(below, "copper feature")} below the preferred net-class size. See checks.txt.')
     else:
         check('Net-class sizes', 'unknown', 'Could not measure the saved copper')
     if not accepted:

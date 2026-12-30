@@ -5,6 +5,7 @@ import shutil
 import struct
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -19,14 +20,14 @@ SCOPE = dict(board='project/rc_filter.kicad_pcb', schematic='project/rc_filter.k
 
 class AssemblyGuideTests(unittest.TestCase):
     def setUp(self):
-        self.board = dict(origin=[100, 75], width_mm=30, height_mm=20,
+        self.board = dict(origin=[100, 75], width_mm=30, height_mm=20, layers=['F.Cu', 'B.Cu'],
                           outlines=[[[100, 75], [130, 75], [130, 95], [100, 95]]],
                           placements=[dict(ref='J1', at=[103, 82], back=False, angle=90),
                                       dict(ref='J2', at=[125, 84], back=True, angle=-90)],
                           nets=[dict(name='VIN&<test>', pads=[
-                              dict(ref='J1', at=[103, 82], number='1'),
-                              dict(ref='J1', at=[103, 85], number='10'),
-                              dict(ref='J1', at=[103, 83], number='2')])])
+                              dict(ref='J1', at=[103, 82], number='1', layers=['F.Cu', 'B.Cu']),
+                              dict(ref='J1', at=[103, 85], number='10', layers=['F.Cu']),
+                              dict(ref='J1', at=[103, 83], number='2', layers=['F.Cu'])])])
         self.bom = [dict(references='J1,J2', value='<script>alert(0)</script>', quantity=2, footprint='Header')]
 
     def test_prints_each_placement_in_board_coordinates_and_escapes_source_text(self):
@@ -39,6 +40,74 @@ class AssemblyGuideTests(unittest.TestCase):
         self.assertEqual(html.count('<article>'), 2)
         self.assertIn('2 → VIN&amp;&lt;test&gt; · 10 →', html)
         self.assertEqual(html.count('<use href="#board"/>'), 2)
+        self.assertIn('Pad 1 → VIN&amp;&lt;test&gt; · at the footprint origin', html)
+        self.assertIn('No numbered copper pads shown on this face', html)
+        self.assertEqual(html.count('>1</text>'), 1)
+        self.assertIn('Footprint origin', html)
+        self.assertNotIn('<script', html)
+
+    def test_only_mounted_face_with_saved_front_view_offset_on_either_side(self):
+        self.board['nets'] = [
+            dict(name='GND', pads=[
+                dict(ref='J1', number='1', layers=['F.Cu'], at=[105.475, 83.905]),
+                dict(ref='J1', number='2', layers=['F.Cu'], at=[100.525, 80.095]),
+                dict(ref='J2', number='1', layers=['B.Cu'], at=[124.587125, 83.5]),
+                dict(ref='J2', number='2', layers=['F.Cu', 'B.Cu'], at=[125.412875, 84.5])]),
+            dict(name='HIDDEN', pads=[dict(ref='J2', number='1', layers=['F.Cu'], at=[119, 87])])]
+        html = studio_assembly.guide(self.board, self.bom, 'Rotated', None)
+        _, top, bottom = html.split('<article>')
+        self.assertIn('Top pads · front view', top)
+        self.assertIn('Pad 1 → GND · from origin, 2.475 mm right and 1.905 mm down', top)
+        self.assertIn('Bottom pads · front view', bottom)
+        self.assertIn('Pad 1 → GND · from origin, 0.412875 mm left and 0.5 mm up', bottom)
+        self.assertIn('2 → GND', bottom)
+        self.assertNotIn('HIDDEN', bottom)
+        self.assertIn('Some pads are outside this face', bottom)
+        self.assertEqual(html.count('>1</text>'), 2)
+        for item, direction in ((top, 1), (bottom, -1)):
+            detail = ET.fromstring('<svg ' + item.split('<svg ')[2].split('</svg>')[0] + '</svg>')
+            first, second = detail.find('rect'), detail.find('g/circle')
+            for axis in ('x', 'y'):
+                center = float(first.get(axis)) + float(first.get('width')) / 2
+                self.assertGreater(direction * (center - float(second.get('c' + axis))), 0)
+
+    def test_overhanging_footprint_origin_remains_on_the_locator(self):
+        self.board['placements'][0]['at'] = [95.6254, 72]
+        html = studio_assembly.guide(self.board, self.bom, 'Connector', None)
+        self.assertIn('4.3746 mm left · 3.000 mm up', html)
+        locator = ET.fromstring('<svg ' + html.split('<article>')[1].split('<svg ')[1].split('</svg>')[0] + '</svg>')
+        x, y, _, _ = map(float, locator.get('viewBox').split())
+        self.assertLess(x, 95.6254)
+        self.assertLess(y, 72)
+
+    def test_no_invented_pin_one_from_alphanumeric_hidden_or_unnumbered_pads(self):
+        self.board['nets'] = [dict(name='/SENSE', pads=[
+            dict(ref='J1', number=n, layers=['F.Cu'], at=[103, 82 + i])
+            for i, n in enumerate(('A1', '01', '1A', ''))] + [
+            dict(ref='J1', number='1', layers=['B.Cu'], at=[103, 88]),
+            dict(ref='J2', number='1', at=[121, 88]),
+            dict(ref='J2', number='', layers=['B.Cu'], at=[125, 84])])]
+        html = studio_assembly.guide(self.board, self.bom, 'Sockets', None)
+        self.assertNotIn('>1</text>', html)
+        self.assertNotIn('Pad 1 →', html)
+        self.assertIn('A1 → /SENSE', html)
+        self.assertIn('No pad numbered 1 shown on this face.', html)
+        self.assertIn('No numbered copper pads shown on this face.', html)
+        self.assertNotIn('cx="121"', html)
+
+    def test_dense_and_duplicate_pads_do_not_choose_an_arbitrary_pin_one(self):
+        self.board['nets'] = [dict(name='GND', pads=[
+            dict(ref='J1', number=str(i + 1), layers=['F.Cu'], at=[102 + i / 10, 84])
+            for i in range(48)] + [
+            dict(ref='J2', number='1', layers=['B.Cu'], at=[125, y]) for y in (83, 85)])]
+        _, dense, repeated = studio_assembly.guide(self.board, self.bom, 'Fine pitch', None).split('<article>')
+        self.assertIn('31 more in Studio', dense)
+        self.assertEqual(dense.count('>1</text>'), 1)
+        self.assertEqual(dense.count('<circle '), 47)
+        self.assertIn('2 pads numbered 1', repeated)
+        self.assertEqual(repeated.count('<rect '), 2)
+        self.assertNotIn('>1</text>', repeated)
+
 
     def test_no_guide_for_an_ambiguous_or_missing_location(self):
         for locations in (self.board['placements'][:1], self.board['placements'] * 2):
@@ -136,6 +205,14 @@ class StudioOutputTests(unittest.TestCase):
         _, metrics, warnings = studio_outputs._summary([], facts, True)
         self.assertIn(dict(label='Nominal thickness', value='Unconfirmed'), metrics)
         self.assertTrue(any('board thickness' in warning for warning in warnings))
+
+    def test_net_class_counts_use_singular_and_plural(self):
+        for count, wording in ((1, '1 segment or arc · 1 via ·'), (2, '2 segments and arcs · 2 vias ·')):
+            route = dict(tracks=count, vias=count, length_mm=25, below_class=[{}])
+            facts = dict(width_mm=30, height_mm=20, thickness_mm=1.2, layers=2, footprints=3, routing=route)
+            checks, _, warnings = studio_outputs._summary([], facts, True)
+            self.assertIn(wording, next(row['detail'] for row in checks if row['label'] == 'Net-class sizes'))
+            self.assertIn('1 copper feature below', warnings[0])
 
     def test_forged_acceptance_without_package_and_modified_board_fail_closed(self):
         self.report.update(status='accepted', accepted=True)
