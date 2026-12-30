@@ -437,16 +437,30 @@ class NativeBindingPipelineTests(unittest.TestCase):
         return run, run_checks(run, time.monotonic() + 120)
 
     def test_committed_control_export_matches_fresh_native_export(self):
+        from agent_ee import native_run
+        from agent_ee.netclass_completeness import writer_agrees
+
         run, checks = self.run_variant()
         self.assertEqual(checks[0]['execution'], 'ok', checks)
         fresh, committed = (ET.parse(p).getroot() for p in (run / 'work/netlist/design.xml', FIXTURE / 'control.xml'))
+        # control.xml records the machine that produced the fixture. Validate the
+        # fresh build stamp against the CLI that actually ran on this machine.
+        version = native_run.run(native_run.Intent('probe', ['kicad-cli', 'version'], timeout=30),
+                                 inputs=run / 'inputs', work=self.root / 'version')
+        self.assertEqual(version['execution'], 'ok', version)
+        release = version.stdout.decode().strip()
+        exporter = fresh.findtext('./design/tool')
+        self.assertTrue(exporter.startswith('Eeschema '), exporter)
+        self.assertTrue(writer_agrees(release, exporter.removeprefix('Eeschema ')), (release, exporter))
         for root in (fresh, committed):
+            for field in ('date', 'tool'):
+                stamp = root.find(f'./design/{field}')
+                self.assertTrue(stamp.text, field)
+                stamp.text = None
             # The exporter writes Sheetfile relative to its own working directory.
             for prop in root.findall("./components/comp/property[@name='Sheetfile']"):
                 prop.set('value', Path(prop.get('value')).name)
-        for tag in ('components', 'libparts', 'nets'):
-            self.assertEqual(ET.tostring(fresh.find(tag)), ET.tostring(committed.find(tag)), tag)
-        self.assertEqual(fresh.findtext('./design/tool'), committed.findtext('./design/tool'))
+        self.assertEqual(ET.tostring(fresh), ET.tostring(committed))
 
     def test_owner_declarations_reach_sandboxed_native_binding(self):
         owner = {'schema': 'agent-ee.footprint-declarations/1', 'pinless_symbols': [], 'footprints': [
