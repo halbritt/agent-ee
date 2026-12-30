@@ -63,6 +63,15 @@ $('dialog').onclick = (event) => {
       event.clientY < rect.top || event.clientY > rect.bottom) $('dialog').close();
 };
 
+function subscriptionNote(node, enabledText) {
+  const text = config.prose ? enabledText : config.prose_reason ||
+    'Save your brief and restart Studio with --allow-prose and a signed-in Codex subscription.';
+  // Keep the copied option intact on narrow screens, including the two dashes.
+  node.replaceChildren(...text.split(/(--allow-prose)/g).map(
+    (part) => part === '--allow-prose' ? element('code', part, 'cli-option') : part));
+  return node;
+}
+
 function toolchain() {
   if (config.checking) {
     dialog('Local toolchain', element('p', 'Checking KiCad and local tools… You can keep editing.'));
@@ -81,7 +90,7 @@ function toolchain() {
   refresh.onclick = checkTools;
   if (config.probeError) rows.unshift(element('p', config.probeError, 'error'));
   dialog('Local toolchain', element('p', 'agent-ee ' + config.version),
-    ...rows, element('p', config.prose ? 'Prose generation is enabled.' : config.prose_reason), refresh);
+    ...rows, subscriptionNote(element('p', ''), 'Prose generation is enabled.'), refresh);
 }
 
 function historyList() {
@@ -108,8 +117,7 @@ function applyHealth() {
   const badge = one('#builds .count');
   badge.textContent = config.jobs.length;
   badge.hidden = !config.jobs.length;
-  message('subscription', config.prose ? 'Building sends this brief to your signed-in Codex subscription.'
-    : config.prose_reason || 'Save your brief and restart Studio with --allow-prose and a signed-in Codex subscription.');
+  subscriptionNote($('subscription'), 'Building sends this brief to your signed-in Codex subscription.');
   $('blocking').hidden = config.ready;
   $('blocking').replaceChildren();
   if (config.checking) {

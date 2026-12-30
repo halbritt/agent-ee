@@ -155,6 +155,7 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 .row { margin-top: 10px; }
 #bytes { color: var(--muted); font: .81rem var(--mono); }
 #subscription { margin-top: 14px; }
+.cli-option { white-space: nowrap; font: 600 .91em var(--mono); }
 #save-brief { margin-top: 12px; }
 #brief-guide { margin: auto; max-width: 660px; padding: 20px 10px; }
 #brief-guide h2 { color: #fff; font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.2; }
