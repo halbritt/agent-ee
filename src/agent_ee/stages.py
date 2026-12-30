@@ -175,11 +175,81 @@ def subject_witness(manifest, baseline, stage, observed):
             'kind': subject['kind'], 'expected': expected, 'observed': observed, 'missing': missing}
 
 
-def before_check(ctx, prior):
-    """Return whether the handler may run, retaining actual probe and gate artifacts."""
+def _symbol_inputs(ctx):
+    """Check all captured files, including child sheets and KiCad project settings."""
+    from . import native_run
+    from .checks import CheckError
+    from .requirement_map import input_inventory
+    from .storage import digest
+
+    def checkpoint():
+        native_run.checkpoint(ctx.deadline, ctx.cancel)
+    try:
+        files = input_inventory(ctx.inputs, checkpoint=checkpoint)
+        if files != ctx.manifest['files']:
+            raise CheckError('malformed', 'captured inputs changed during schematic verification')
+        return digest(ctx.run_dir / 'baseline.json', follow_symlinks=False, checkpoint=checkpoint)
+    except native_run.DeadlineExhausted as exc:
+        raise CheckError('interrupted', str(exc)) from exc
+    except (OSError, ValueError) as exc:
+        raise CheckError('malformed', f'cannot verify captured schematic inputs: {exc}') from exc
+
+
+def _read_stage_subject(ctx, stage, subject):
+    """Read the captured design and evaluate the required contents for this check."""
     from .checks import CheckError
     from . import native_run
-    from .storage import read_json, write_json
+    from .storage import read_json
+
+    work = ctx.work / 'stage-subject'
+    work.mkdir()
+    exports = ctx.symbol_exports if subject['kind'] == 'symbols' else None
+    if exports is not None and sum(c['stage'] == stage for c in ctx.scope['checks']) < 2:
+        exports = None
+    baseline = _symbol_inputs(ctx) if exports is not None else None
+    saved = exports.get(stage) if exports is not None else None
+    if saved is not None:
+        original, files = saved
+        if baseline != original:
+            raise CheckError('malformed', 'baseline changed during schematic verification')
+        # Retain the actual launch (including its original sandbox paths).
+        # Each handler has a writable work folder, so never link those files.
+        for name, data in files.items():
+            with (work / name).open('xb') as output:
+                output.write(data)
+        rec = read_json(work / 'execution.json')
+    else:
+        rec = ctx.run_native(native_run.pcbnew_script('agent_ee.stages', ctx.candidate_path(subject['path']),
+                                                      subject['kind'], '/work/references.json', timeout=60),
+                             work=work, exhausted='deadline exhausted before the stage subject probe could run')
+    ctx.evidence('stage-subject/execution.json', 'stage-subject/console.log',
+                 'stage-subject/native-netlist.xml', 'stage-subject/native-observation.json')
+    if rec['execution'] != 'ok':
+        raise CheckError(rec['execution'], 'stage subject probe did not complete')
+    try:
+        observed = read_json(work / 'references.json')
+    except (OSError, ValueError) as exc:
+        raise CheckError('malformed', 'stage subject probe output missing or malformed') from exc
+    if (not isinstance(observed, list) or any(not isinstance(r, str) for r in observed) or
+            observed != sorted(set(observed))):
+        raise CheckError('malformed', 'stage subject probe returned malformed references')
+    ctx.evidence('stage-subject/references.json')
+    witness = subject_witness(ctx.manifest, read_json(ctx.run_dir / 'baseline.json'), stage, observed)
+    if exports is not None and saved is None and not witness['missing']:
+        if baseline != _symbol_inputs(ctx):
+            raise CheckError('malformed', 'baseline changed during schematic export')
+        names = ('execution.json', 'console.log', 'stdout.log', 'stderr.log', 'native-netlist.xml',
+                 'native-observation.json', 'references.json')
+        if all((work / name).is_file() and not (work / name).is_symlink() for name in names):
+            exports[stage] = baseline, {name: (work / name).read_bytes() for name in names}
+    if exports is not None and ctx.remaining() <= 0:
+        raise CheckError('interrupted', 'schematic verification stopped before the check could run')
+    return witness
+
+
+def before_check(ctx, prior):
+    """Return whether the handler may run, retaining actual probe and gate artifacts."""
+    from .storage import write_json
     config = declaration(ctx.scope, ctx.manifest['files'])
     if config is None:
         return True
@@ -194,24 +264,7 @@ def before_check(ctx, prior):
         return blocked_result(ctx, blockers)
     if subject is None:
         return True
-    work = ctx.work / 'stage-subject'
-    work.mkdir()
-    rec = ctx.run_native(native_run.pcbnew_script('agent_ee.stages', ctx.candidate_path(subject['path']),
-                                                  subject['kind'], '/work/references.json', timeout=60),
-                         work=work, exhausted='deadline exhausted before the stage subject probe could run')
-    ctx.evidence('stage-subject/execution.json', 'stage-subject/console.log',
-                 'stage-subject/native-netlist.xml', 'stage-subject/native-observation.json')
-    if rec['execution'] != 'ok':
-        raise CheckError(rec['execution'], 'stage subject probe did not complete')
-    try:
-        observed = read_json(work / 'references.json')
-    except (OSError, ValueError) as exc:
-        raise CheckError('malformed', 'stage subject probe output missing or malformed') from exc
-    if (not isinstance(observed, list) or any(not isinstance(r, str) for r in observed) or
-            observed != sorted(set(observed))):
-        raise CheckError('malformed', 'stage subject probe returned malformed references')
-    ctx.evidence('stage-subject/references.json')
-    witness = subject_witness(ctx.manifest, read_json(ctx.run_dir / 'baseline.json'), stage, observed)
+    witness = _read_stage_subject(ctx, stage, subject)
     write_json(ctx.work / 'stage-subject.json', witness)
     ctx.evidence('stage-subject.json')
     if witness['missing']:
