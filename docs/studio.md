@@ -6,6 +6,10 @@ Design a small two-layer board in your browser, open the result in KiCad and ins
 
 Use the [Linux x86-64 downloads](https://github.com/halbritt/agent-ee/releases/tag/v0.2.0-rc.1). Download `SHA256SUMS` alongside the package you choose and run the commands in that folder. Stop if the filename and digest do not check out.
 
+Check `apt-cache policy kicad` before installing. Look for a **10.x** candidate. If your repositories offer a different major version, see KiCad's [Linux distribution packages](https://www.kicad.org/download/linux-distros/) or its [Ubuntu installation guide](https://www.kicad.org/download/details/ubuntu/). Studio needs the system command-line tools, Python bindings and libraries. Installing only a desktop app in a separate sandbox leaves those dependencies missing.
+
+The router looks for `kicad-cli` on `/usr/bin:/bin`. If Toolchain reports two different KiCad executables, check for an older local installation ahead of the system package on your search path.
+
 ### With the package manager
 
 On Debian or Ubuntu with KiCad 10 available, use the amd64 package. It declares the required libraries and installs both native engines and an application-menu entry. Check the proposed packages before approving the installation.
@@ -71,8 +75,6 @@ To build from a terminal, choose a new output directory each time.
 Use **Edit as new board** on a result to return to its original inputs. For a completed hand-assembly starter or generated board, **Edit local JSON copy** opens the saved circuit in the offline editor. This creates a new design when you build. The previous result and any comparisons against the original brief stay with the original build.
 
 Open a finished command-line run with `./studio --open "$HOME/first-filter"`. It appears in **Builds** for the current session. You can edit a copy without modifying the original. The `downloads/` directory contains the same project, previews and reports as Studio. Keep the enclosing directory for the design inputs, intermediate stages and logs. Builds opened through the browser live under `$XDG_DATA_HOME/agent-ee/studio` (normally `~/.local/share/agent-ee/studio`). Use `./studio --workspace DIR` to choose another location. Studio runs one build per workspace at a time.
-
-The router resolves `kicad-cli` on `/usr/bin:/bin`. If Toolchain reports two different KiCad executables, check for an older local installation ahead of the system package on your search path.
 
 ## Change the circuit
 
