@@ -57,7 +57,7 @@ def _table(headings, entries, *, checks=False):
     return f'<table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
 
 
-def render(out, job, board, *, accepted, assembly_note, physical_note):
+def render(out, job, board, *, accepted, assembly_note, physical_note, display_name=None):
     views = job['views']
     photos = _image(out, views, 'front', 'Front') + _image(out, views, 'back', 'Back')
     drawing = _image(out, views, 'schematic', 'Schematic · page 1')
@@ -69,9 +69,12 @@ def render(out, job, board, *, accepted, assembly_note, physical_note):
     metrics = ''.join(f'<div><dt>{escape(m["label"])}</dt><dd>{escape(m["value"])}</dd></div>'
                       for m in job['metrics'])
     warnings = ''.join(f'<p class="note warning">{escape(text)}</p>' for text in job['warnings'])
-    title = escape(Path(board).name)
+    filename = Path(board).name
+    title = escape(display_name or filename)
+    board_label = f'<small><bdi>{escape(filename)}</bdi></small>' if display_name and display_name != filename else ''
     status = 'Board inspection' if accepted else 'Draft · fabrication files withheld'
-    heading = f'<header><strong>agent-ee Studio</strong><span>{status}</span></header>'
+    heading = (f'<header><div><strong><bdi>{title}</bdi></strong>{board_label}</div>'
+               f'<span>{status}</span></header>')
     drawings = ''
     if drawing or copper or job.get('response'):
         drawings = f"""<section>{heading}<h2>Design views</h2>{drawing}
@@ -88,7 +91,8 @@ def render(out, job, board, *, accepted, assembly_note, physical_note):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'">
 <title>{title} · {status}</title><style>{style}</style></head><body><main>
-<section>{heading}<h1>{title}</h1>
+<section><header><strong>agent-ee Studio</strong><span>{status}</span></header>
+<h1 dir="auto">{title}</h1>{board_label}
 <div class="{'cover' if perspective and metrics else 'single'}">{perspective}<dl>{metrics}</dl></div>
 <div class="pair">{photos}</div>
 <p class="note">{escape(assembly_note)} {escape(physical_note)}</p>{warnings}</section>

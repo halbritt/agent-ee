@@ -18,6 +18,17 @@ REQUEST = dict(mode='starter', name='Input filter', values={'resistance_ohm': 47
 POST = {'Content-Type': 'application/json', 'X-Agent-EE': 'studio'}
 
 
+class StudioDisplayNameTests(unittest.TestCase):
+    def test_starter_exports_the_validated_project_name(self):
+        inputs = studio_job.validate_request(dict(REQUEST, name='  R&D / 4.7 kΩ  '), prose=False)
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch('agent_ee.studio_intent.prepare_starter'), \
+                patch.object(studio_job.build_workflow, 'run', return_value=dict(accepted=True, status='accepted')), \
+                patch.object(studio_job, '_artifacts', return_value={}) as exporter:
+            studio_job.build(tmp, inputs, author=None, on_inspect=lambda _: None)
+        self.assertEqual(exporter.call_args.kwargs['display_name'], 'R&D / 4.7 kΩ')
+
+
 class StudioCase(unittest.TestCase):
     def setUp(self):
         stack = self.enterContext(ExitStack())
@@ -335,9 +346,10 @@ class StudioCase(unittest.TestCase):
         with patch.object(studio_job.design_generate, 'generate', return_value={
                 'status': 'accepted', 'accepted': True, 'selected_attempt': 1}), \
                 patch('agent_ee.studio_outputs.collect_outputs', return_value=draft) as exporter:
-            result = studio_job.build(self.root, dict(mode='prose', requirements=quote),
+            result = studio_job.build(self.root, dict(mode='prose', name='Draft board', requirements=quote),
                                       author=studio_job.DEFAULT_AUTHOR, on_inspect=self.fail)
-        exporter.assert_called_once_with(run, self.root / 'downloads', allow_fabrication=False, progress=None)
+        exporter.assert_called_once_with(run, self.root / 'downloads', allow_fabrication=False, progress=None,
+                                         display_name='Draft board')
         self.assertIn('unresolved', result['error'])
         self.assertTrue(result['output']['intent']['requirements'][0]['unresolved'])
         self.assertCountEqual([item['file'] for item in result['output']['files']],

@@ -393,9 +393,14 @@ def _physical_obligations(run, report, stage):
                  status='pending') for item in items if item['mode'] == 'bench']
 
 
-def _report(job, stage, report, rows, limitations, facts, versions):
-    lines = ['KiCad project inspection', f'Saved build stage — {stage.name}',
-             f'Build KiCad version — {report["inputs"]["runtime"].get("kicad_version", "unavailable")}']
+def _report(job, stage, report, rows, limitations, facts, versions, *, display_name=None, board_filename=None):
+    lines = ['KiCad project inspection']
+    if display_name:
+        lines.append(f'Project — {display_name}')
+    if board_filename:
+        lines.append(f'KiCad board — {board_filename}')
+    lines += [f'Saved build stage — {stage.name}',
+              f'Build KiCad version — {report["inputs"]["runtime"].get("kicad_version", "unavailable")}']
     lines.extend(f'{name} for inspection — {version}' for name, version in versions.items())
     lines += ['', _ASSEMBLY[job['assembly']], _PHYSICAL]
     for obligation in job['physical_obligations']:
@@ -462,7 +467,7 @@ def _report(job, stage, report, rows, limitations, facts, versions):
     return '\n'.join(lines) + '\n'
 
 
-def _collect(run, scratch, out, *, allow_fabrication, progress):
+def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
     report = retained_run.snapshot(run, checkpoint=native_run.checkpoint)
     plan = retained_run.read_plan(run, report) or {}
     stages = retained_run.completed(run, report)
@@ -470,6 +475,7 @@ def _collect(run, scratch, out, *, allow_fabrication, progress):
         raise ValueError('No completed native schematic to inspect')
     stage = stages[-1]
     scope = retained_run.scope(run, report).document
+    board_filename = Path(scope['board']).name
     files = input_inventory(stage.candidate, checkpoint=native_run.checkpoint)
     accepted = allow_fabrication is True and report['accepted'] is True and report['status'] == 'accepted'
     _project(stage.candidate, scope, files, out, scratch, accepted=accepted)
@@ -505,13 +511,16 @@ def _collect(run, scratch, out, *, allow_fabrication, progress):
     if accepted and assembly == 'hand' and facts and 'nets' in views:
         try:
             board = read_json(out / views['nets'])
-            guide = studio_assembly.guide(board, released, Path(scope['board']).stem, facts.get('thickness_mm'))
+            guide = studio_assembly.guide(board, released, board_filename, facts.get('thickness_mm'),
+                                          display_name=display_name)
         except (ValueError, KeyError, TypeError) as error:
             job['warnings'].append(f'Hand assembly guide unavailable. {error}')
         else:
             (out / 'assembly.html').write_text(guide, encoding='utf-8')
-    (out / 'checks.txt').write_text(_report(job, stage, report, rows, limitations, facts, versions), encoding='utf-8')
-    inspection = studio_inspection.render(out, job, scope['board'], accepted=accepted,
+    notes = _report(job, stage, report, rows, limitations, facts, versions,
+                    display_name=display_name, board_filename=board_filename)
+    (out / 'checks.txt').write_text(notes, encoding='utf-8')
+    inspection = studio_inspection.render(out, job, board_filename, accepted=accepted, display_name=display_name,
                                           assembly_note=_ASSEMBLY[assembly], physical_note=_PHYSICAL)
 
     def include(name, label, group):
@@ -547,8 +556,11 @@ def _collect(run, scratch, out, *, allow_fabrication, progress):
     return job
 
 
-def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True, progress=None) -> dict:
+def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True, progress=None, display_name=None) -> dict:
     """Export into a new directory. A partially covered brief must set allow_fabrication=False."""
+    if display_name is not None:
+        from .studio_job import project_name
+        display_name = project_name(display_name)
     run, out = Path(run).resolve(), Path(out).absolute()
     if out.is_symlink() or out.exists() or out.resolve().is_relative_to(run):
         raise ValueError('Use a new Studio output directory outside the build')
@@ -559,7 +571,8 @@ def collect_outputs(run: Path, out: Path, *, allow_fabrication: bool = True, pro
             scratch = Path(tmp)
             staged = scratch / 'downloads'
             staged.mkdir()
-            result = _collect(run, scratch, staged, allow_fabrication=allow_fabrication, progress=progress)
+            result = _collect(run, scratch, staged, allow_fabrication=allow_fabrication, progress=progress,
+                              display_name=display_name)
             native_run.checkpoint()
             staged.rename(out)
             return result

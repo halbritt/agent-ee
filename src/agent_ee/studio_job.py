@@ -34,15 +34,20 @@ LABELS = {
 FILE_NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,159}\Z')
 
 
+def project_name(name):
+    """Keep the label on one line in the workspace and plain-text downloads."""
+    if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 80:
+        raise ValueError('Use a project name of 1 to 80 printable characters.')
+    return name.strip()
+
+
 def validate_request(data, *, prose):
     """Normalize just the editable intent, never a path or any host policy."""
     from .studio_intent import parse_local, validate_starter
 
     if not isinstance(data, dict) or set(data) - {'name', 'mode', 'values', 'requirements', 'design'}:
         raise ValueError('Use a project name, mode and design inputs.')
-    name = data.get('name')
-    if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 80:
-        raise ValueError('Use a project name of 1 to 80 printable characters.')
+    name = project_name(data.get('name'))
     mode = data.get('mode')
     values = data.get('values', {})
     requirements = data.get('requirements', '')
@@ -50,7 +55,7 @@ def validate_request(data, *, prose):
         if values != {} or requirements != '':
             raise ValueError('Use one design input at a time.')
         parse_local(data.get('design'))
-        return dict(name=name.strip(), mode=mode, design=data['design'])
+        return dict(name=name, mode=mode, design=data['design'])
     if 'design' in data:
         raise ValueError('Open Design JSON to edit a local statement.')
     if mode == 'starter':
@@ -68,7 +73,7 @@ def validate_request(data, *, prose):
             raise ValueError('Describe at least one requirement outside a heading.')
     else:
         raise ValueError('Choose a starter, a design brief or a local JSON design.')
-    return dict(name=name.strip(), mode=mode, values=values, requirements=requirements)
+    return dict(name=name, mode=mode, values=values, requirements=requirements)
 
 
 def _generation_error(report):
@@ -99,11 +104,11 @@ def _build_versions(author):
     return '\n'.join(lines) + '\n'
 
 
-def _artifacts(root, run, accepted, intent=None, *, progress=None):
+def _artifacts(root, run, accepted, intent=None, *, progress=None, display_name=None):
     from .studio_outputs import collect_outputs
 
     folder = root / 'downloads'
-    output = collect_outputs(run, folder, allow_fabrication=accepted, progress=progress)
+    output = collect_outputs(run, folder, allow_fabrication=accepted, progress=progress, display_name=display_name)
     if progress:
         progress('Preparing downloads')
     sources = [('design.json', 'Design statement', root / 'design.json')]
@@ -207,12 +212,12 @@ def build(root, inputs, *, author, on_inspect):
         if any(row['stage'] == 'schematic' for row in report.get('completed', [])):
             # An incomplete board can still show where work stopped, never a fab ZIP.
             try:
-                return dict(error=reason, output=_artifacts(root, run, False, intent))
+                return dict(error=reason, output=_artifacts(root, run, False, intent, display_name=inputs.get('name')))
             except (ValueError, OSError, KeyError) as exc:
                 reason += f' Draft preview unavailable ({exc}).'
         raise ValueError(reason)
     on_inspect('Measuring the routed board')
-    return dict(output=_artifacts(root, run, True, intent, progress=on_inspect))
+    return dict(output=_artifacts(root, run, True, intent, progress=on_inspect, display_name=inputs.get('name')))
 
 
 def worker(root, request, author):

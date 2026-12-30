@@ -8,7 +8,10 @@ import re
 _STYLE = """
 * { box-sizing: border-box }
 body { max-width: 960px; margin: 2em auto; padding: 0 20px; font: 15px/1.45 system-ui, sans-serif; color: #112d35 }
-h1 { margin: 0; font-size: 1.8em }
+table { width: 100%; table-layout: fixed; border-collapse: collapse }
+td { padding: 0 }
+h1 { margin: 0; font-size: 1.8em; line-height: 1.2 }
+h1, bdi { white-space: pre-wrap }
 h2 { font-size: 1.15em; margin: 0 0 .25em }
 header { border-bottom: 3px solid #146955 }
 small { font-size: .9em; color: #355760 }
@@ -27,6 +30,8 @@ p { margin: .4em 0 .75em }
 @media screen and (max-width: 620px) { article { grid-template-columns: 1fr; gap: .6em } }
 @media print {
   body { margin: 0; padding: 0; font-size: 9pt }
+  thead, tr { break-inside: avoid }
+  h1 { font-size: 14pt }
   article { padding: .6em 0 }
   figure svg { height: 70px }
 }
@@ -119,7 +124,7 @@ def _pin_notes(pins, origin, hidden):
     return f'<div class="pin">{note}</div><small>{" · ".join(labels)}</small>'
 
 
-def guide(board, bom, name, thickness):
+def guide(board, bom, name, thickness, *, display_name=None):
     """Keep both faces in KiCad's front view, independent of fabrication origins."""
     x0, y0 = board['origin']
     w, h = board['width_mm'], board['height_mm']
@@ -189,18 +194,23 @@ def guide(board, bom, name, thickness):
 </article>""")
     if not parts:
         raise ValueError('The hand assembly BOM is empty')
+    title = escape(display_name or name)
+    filename = f'<bdi>{escape(name)}</bdi> · ' if display_name and display_name != name else ''
+    # A table header repeats the project and board on multi-page printouts.
+    rows = ''.join(f'<tr><td>{part}</td></tr>' for part in parts)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
-<title>{escape(name)} · Hand assembly</title><style>{_STYLE}</style></head>
-<body><header><small>agent-ee Studio · Hand assembly</small>
-<h1>{escape(name)}</h1><p>{size} · {len(parts)} {"placement" if len(parts) == 1 else "placements"}</p>
+<title>{title} · Hand assembly</title><style>{_STYLE}</style></head>
+<body><main><table role="presentation"><thead><tr><td><header><small>agent-ee Studio · Hand assembly</small>
+<h1 dir="auto">{title}</h1><p>{filename}{size} · {len(parts)} {"placement" if len(parts) == 1 else "placements"}</p>
+</header></td></tr></thead><tbody><tr><td>
 <p>Both diagrams look from the front, even for bottom parts. The cross marks the footprint origin
 measured from the top left of the board bounds. Angles follow KiCad conventions.</p>
 <p>The detail shows pad centers on the mounting face. Squares mark pads numbered 1.
 Check polarity and orientation against the component data and KiCad fabrication layers.
-Print to keep your checkmarks.</p></header>
+Print to keep your checkmarks.</p>
 <svg width="0" height="0" aria-hidden="true"><defs><g id="board">
 <path d="{outline}" fill="#edf4f1" fill-rule="evenodd" stroke="#294449" stroke-width="{_number(.65 * scale)}"/>
 </g>{context}</defs></svg>
-<main>{''.join(parts)}</main></body></html>"""
+</td></tr>{rows}</tbody></table></main></body></html>"""

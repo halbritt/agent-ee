@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
+from html import escape
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ from agent_ee.storage import digest, read_json, write_json
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'fixtures/rc/control'
 SCOPE = dict(board='project/rc_filter.kicad_pcb', schematic='project/rc_filter.kicad_sch')
+DISPLAY_NAME = '<script>&"Ω / '.ljust(80, 'W')
 
 
 class AssemblyGuideTests(unittest.TestCase):
@@ -29,6 +31,15 @@ class AssemblyGuideTests(unittest.TestCase):
                               dict(ref='J1', at=[103, 85], number='10', layers=['F.Cu']),
                               dict(ref='J1', at=[103, 83], number='2', layers=['F.Cu'])])])
         self.bom = [dict(references='J1,J2', value='<script>alert(0)</script>', quantity=2, footprint='Header')]
+
+    def test_assembly_print_header_names_the_project_and_saved_board(self):
+        html = studio_assembly.guide(self.board, self.bom, 'R&D.kicad_pcb', 1.2, display_name=DISPLAY_NAME)
+        header = html.split('<thead>')[1].split('</thead>')[0]
+        self.assertIn(escape(DISPLAY_NAME), header)
+        self.assertIn('R&amp;D.kicad_pcb', header)
+        self.assertNotIn('<script', html)
+        unnamed = studio_assembly.guide(self.board, self.bom, 'R&D.kicad_pcb', 1.2)
+        self.assertIn('>R&amp;D.kicad_pcb</h1>', unnamed)
 
     def test_prints_each_placement_in_board_coordinates_and_escapes_source_text(self):
         html = studio_assembly.guide(self.board, self.bom, 'R&D', 1.2)
@@ -154,7 +165,10 @@ class StudioOutputTests(unittest.TestCase):
     def test_checkpoint_archives_native_files_and_relative_dependencies_only(self):
         job = studio_outputs.collect_outputs(self.run, self.out)
         self.assertEqual(studio_job.LABELS['schematic'], 'Schematic and netlist')
-        self.assertIn('No final ERC report', (self.out / 'checks.txt').read_text())
+        notes = (self.out / 'checks.txt').read_text()
+        self.assertIn('No final ERC report', notes)
+        self.assertIn('KiCad board — rc_filter.kicad_pcb', notes)
+        self.assertNotIn('Project — ', notes)
         self.assertIn('Draft', job['warnings'][0])
         self.assertFalse(job['views'])
         self.assertEqual({entry['file'] for entry in job['files']}, {'checks.txt', 'kicad-project.zip'})
@@ -173,15 +187,25 @@ class StudioOutputTests(unittest.TestCase):
         for entry in job['files']:
             self.assertEqual(entry['bytes'], (self.out / entry['file']).stat().st_size)
 
+    def test_rejects_labels_that_could_change_the_plain_text_report(self):
+        for name in ('Fake\nCheck passed', 'W' * 81, '   '):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'project name'):
+                studio_outputs.collect_outputs(self.run, self.out, display_name=name)
+        self.assertFalse(self.out.exists())
+
     def test_standalone_report_embeds_only_local_views_and_preserves_draft_status(self):
         def inspect(candidate, scope, groups, scratch, out, *, progress=None):
             (out / 'front.png').write_bytes(b'png')
             return None, {'front': 'front.png'}, ['Missing <script>alert(1)</script>'], {}
 
         self.render.side_effect = inspect
-        job = studio_outputs.collect_outputs(self.run, self.out)
+        job = studio_outputs.collect_outputs(self.run, self.out, display_name=DISPLAY_NAME)
+        notes = (self.out / 'checks.txt').read_text()
+        self.assertIn(f'Project — {DISPLAY_NAME}\nKiCad board — rc_filter.kicad_pcb', notes)
         self.assertIn('inspection.html', {entry['file'] for entry in job['files']})
         html = (self.out / 'inspection.html').read_text()
+        self.assertIn(f'>{escape(DISPLAY_NAME)}</h1>', html)
+        self.assertIn('rc_filter.kicad_pcb', html.split('<details>')[0])
         self.assertIn('Draft · fabrication files withheld', html)
         self.assertIn('data:image/png;base64,cG5n', html)
         self.assertIn('Missing &lt;script&gt;', html)
