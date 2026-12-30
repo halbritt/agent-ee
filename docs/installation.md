@@ -164,6 +164,14 @@ notice and revision under `crates/kicad-route`. Review the diff and rebuild.
 Run `mise run test:router` and `mise run test:studio` after `mise run build:native`.
 The latter selects both engines from the current checkout for a complete
 offline starter build and the Studio checks. It requires KiCad and its libraries.
+The Rust format parity case and the placement tests use synthetic projects
+included with the source. To run those placement tests without a sibling
+checkout, point the test runner at the bundled engine.
+
+```sh
+AGENT_EE_KICAD_ROUTE_CHECKOUT="$PWD/crates/kicad-route" \
+  mise run test:strict -- --jobs=1 test_placement_job_ac_matching test_placement_job_bus
+```
 
 To reproduce the download, start from a clean committed checkout after
 `build:native` and run `mise run package:linux` or

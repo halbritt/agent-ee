@@ -105,7 +105,7 @@ files are retained evidence, which is classified by directory.
 | KRT-515 | KiCadRoutingTools placement methods | MIT, notice in `crates/placement-engine/src/job.rs` | Rust planner and `src/agent_ee/placement_job.py` |
 | KRT-DELTA | Historical KiCadRoutingTools research diff | MIT, separate release decision unresolved | `docs/research/krt-2026-10-24/d24a760/` |
 | KICAD-ROUTE-IMPEDANCE | Impedance equations and saved geometry checks from kicad-route | MIT, upstream notice retained | `src/agent_ee/placement_impedance.py` |
-| KICAD-ROUTE-NATIVE | kicad-route native engine and KiCad bridge | MIT, upstream notice retained | `crates/kicad-route/` |
+| KICAD-ROUTE-NATIVE | kicad-route native engine, KiCad bridge and synthetic tests | MIT, with KiCad library terms for test footprints as described below | `crates/kicad-route/` |
 
 The inventory gives each origin's repository, revisions, local source path,
 license evidence and owner decision. The exact files are listed by rule, and
@@ -256,20 +256,34 @@ wrapped with agent-ee interface and placement requirements; they are derivatives
 not unmodified copies of original project CAD. The upstream notices and this
 attribution do not establish that the source-project licences have been satisfied.
 
-## F-M6-G2 Rust router integration provenance and audit limits
+## Native router and test inputs
 
-- **External Rust router (`kicad-route`)**: invoked out-of-process as
-  `kicad-route-engine route-native` with `--native-bridge tools/rust_engine_kicad.py`.
-  No `kicad-route` source or compiled binary is vendored into `agent-ee`.
-  Upstream `kicad-route` carries an MIT `LICENSE`; legacy Python KRT code under
-  `kicad-route/src/kicad_route/router/LICENSE` (MIT) is isolated and forbidden
-  from execution on `route-native` paths by the `RE-01` `sys.addaudithook` guard.
-- **Rust dependency locks**:
-  - `kicad-route/rust-engine/Cargo.lock` (checked at SHA-256
-    `4b5a525c5100fa630537508b9f1bd679872d3fc4b55f72d70436ab1970b4861f` during
-    F-M6-G2): locks `serde 1.0.229`, `serde_json 1.0.154`, and `sha2 0.11.0`
-    (MIT / Apache-2.0 dual-licensed crates) alongside workspace sources.
-  - `crates/placement-engine/Cargo.lock`: workspace lockfile for `agent-ee-placement`.
+Studio runs the bundled `kicad-route-engine route-native` process with
+`--native-bridge tools/rust_engine_kicad.py`. The [import revision](../crates/kicad-route/UPSTREAM)
+identifies the source in [halbritt/kicad-route](https://github.com/halbritt/kicad-route).
+The legacy Python router and campaign state stay outside the import. The two
+Rust engines have separate Cargo lockfiles. Each application download includes
+the compiled engines, the upstream MIT notices and `RUST-NOTICES.txt`.
+
+The source tree includes synthetic [routing tests](../crates/kicad-route/fixtures/)
+from the same revision. The portable and Debian packages omit these projects.
+The [KiCad Libraries authors](https://gitlab.com/kicad/libraries/kicad-footprints)
+provide the following footprints under [CC BY-SA 4.0 with the KiCad design-use exception](../crates/kicad-route/fixtures/bus_routing/Connector_PinHeader_2.54mm.pretty/LICENSE.md).
+The library files retain these terms.
+
+- The `Connector_PinHeader_2.54mm.pretty` directories contain unmodified
+  1×01, 1×02 or 1×08 vertical headers, with the KiCad library license.
+- `ac_matching/AcQualification.pretty` contains the 1×02 header and the
+  `Capacitor_SMD/C_0402_1005Metric` footprint saved with local IDs, references,
+  values and fixed positions by the upstream test generator.
+- `delay_matching/Delay.pretty` contains a header terminal adapted by the
+  upstream generator to use an undrilled top-side surface-mount pad.
+
+The boards use the [KiCad library exception](https://www.kicad.org/libraries/license/).
+The modules in `inter_pair_matching/PairQualification.pretty` come from the
+router's own test generator.
+
+### External benchmark inputs
 - **Runtime-only benchmark inputs**: `benchmarks/krt-matched/boards.json` is the
   committed manifest of external benchmark repositories and commits; the
   third-party benchmark boards it fetches under `~/.cache/agent-ee-krt-bench/`
@@ -278,8 +292,5 @@ attribution do not establish that the source-project licences have been satisfie
   `f87615475ec8b349c979b22474eb1c3d2d284f65`. The local router lab keeps
   a placed, unrouted derivative and uses the original project rules. The
   upstream project carries CC BY-SA 4.0. [Project and licence](https://gitlab.com/kicad/code/kicad/-/blob/f87615475ec8b349c979b22474eb1c3d2d284f65/demos/openair-max/LICENSE.txt)
-- **Audit limits**: `agent-ee` records the `kicad-route` commit, tree
-  cleanliness, `rust-engine/Cargo.lock` / `LICENSE` / `tools/rust_engine_kicad.py`
-  digests, and `kicad-route-engine` SHA-256 per preflight/attempt without
-  pinning commits or shipping third-party binaries. Distribution-level crate
-  license text aggregation is outside this source inventory.
+- The release's `RELEASE.json` records the exact router commit and binary
+  hashes. Each Studio build includes the tool versions in `versions.txt`.

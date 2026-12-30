@@ -16,6 +16,12 @@ PATHS = (
     'LICENSE', 'tools/rust_engine_kicad.py', 'rust-engine/Cargo.toml', 'rust-engine/Cargo.lock',
     'rust-engine/build.rs', 'rust-engine/src', 'rust-engine/tests', 'rust-engine/examples',
     'rust-engine/.gitignore',
+    # These synthetic inputs exercise the public placement jobs and the native
+    # format parity test. Keep their rule files, local libraries and notices.
+    'fixtures/ac_matching', 'fixtures/bus_routing', 'fixtures/delay_matching',
+    'fixtures/group_matching', 'fixtures/inter_pair_matching', 'fixtures/pair_impedance',
+    'fixtures/pair_stripline', 'fixtures/route_demo/route_demo.kicad_pcb',
+    'fixtures/route_demo/route_demo.kicad_pro', 'fixtures/route_demo/route_demo.kicad_dru',
 )
 
 

@@ -36,6 +36,7 @@ class ReleaseTests(unittest.TestCase):
                              for p in files))
         self.assertTrue(all(p.startswith(('fixtures/fab-export/jlc-', 'fixtures/design-examples/'))
                             for p in files if p.startswith('fixtures/')))
+        self.assertFalse(any(p.startswith('crates/kicad-route/fixtures/') for p in files))
 
     def test_writes_only_requested_regular_files_with_reproducible_metadata(self):
         base = Path(self.enterContext(tempfile.TemporaryDirectory()))

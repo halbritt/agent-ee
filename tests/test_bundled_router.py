@@ -50,6 +50,16 @@ class BundledRouter(unittest.TestCase):
                          'tools/rust_engine_kicad.py', 'LICENSE'} <= files.keys())
         self.assertFalse((ROUTER / 'lab').exists())
 
+    def test_placement_jobs_and_rust_parity_have_their_original_native_inputs(self):
+        # The Rust parity test would quietly return if the demo were absent.
+        for name in ('ac_matching/chain', 'bus_routing/bus', 'delay_matching/delay',
+                     'group_matching/group', 'inter_pair_matching/pairs', 'pair_impedance/board',
+                     'pair_stripline/board', 'route_demo/route_demo'):
+            board = ROUTER / 'fixtures' / name
+            for suffix in ('.kicad_pcb', '.kicad_pro', '.kicad_dru'):
+                with self.subTest(project=name, suffix=suffix):
+                    self.assertTrue(board.with_suffix(suffix).is_file())
+
     def test_no_checkout_or_legacy_python_required(self):
         (self.base / 'kicad-route').mkdir()
         with patch.object(router, 'tree_status', side_effect=AssertionError('Git required')):
