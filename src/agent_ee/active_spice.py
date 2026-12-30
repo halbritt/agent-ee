@@ -75,7 +75,7 @@ def validate_statement(line):
             raise ValueError('model voltage/current sources must be literal DC')
 
 
-def capture_models(inputs, files, declared):
+def capture_models(inputs, files, declared, *, dialect='ngspice'):
     """Resolve only explicitly captured immutable files, never host search paths."""
     if not isinstance(declared, list) or not declared or len(declared) > 64:
         raise ValueError('model_files must list 1..64 immutable model files including all includes')
@@ -98,9 +98,10 @@ def capture_models(inputs, files, declared):
             if line.lstrip(b' \t').startswith(b'*') else 'strict')
             for line in path.read_bytes().splitlines(keepends=True))
         parsed[rel] = logical_lines(originals[rel])
-    includes, staged, model_names = {}, {}, set()
+    includes, staged, model_names, edits = {}, {}, set(), {}
     for rel, lines in parsed.items():
         includes[rel], replacements = [], {}
+        edits[rel] = replacements
         current = None
         for number, line in lines:
             if line.split()[0].lower() == '.include':
@@ -146,6 +147,11 @@ def capture_models(inputs, files, declared):
                 raise ValueError('model device outside subcircuit')
         if current:
             raise ValueError('unterminated subcircuit')
+    switches = 0
+    if dialect == 'ngspice-ps':
+        from .spice_switch import stage_switches
+        switches = stage_switches(parsed, edits)
+    for rel, replacements in edits.items():
         rewritten, replacing = [], False
         for number, physical in enumerate(originals[rel].splitlines(keepends=True), 1):
             if number in replacements:
@@ -173,6 +179,7 @@ def capture_models(inputs, files, declared):
     roots = sorted(set(paths) - nested)
     return {'files': {p: files[p] for p in sorted(paths)}, 'subcircuits': subcircuits,
             'includes': includes, 'roots': roots,
+            **({'staged_vswitch_instances': switches} if switches else {}),
             'staged': staged}
 
 
@@ -706,7 +713,8 @@ def check_active_spice(ctx):
         if report is not None:
             from .spice_templates import confirm_terminals
             confirm_terminals(report, conn)
-        models = capture_models(ctx.inputs, ctx.manifest['files'], params['model_files'])
+        models = capture_models(ctx.inputs, ctx.manifest['files'], params['model_files'],
+                                dialect=params['dialect'])
         lines, binding = bind_design(conn, inventory, params, models)
         nodes = binding['node_map']
         lines += source_lines(params, nodes)
@@ -730,6 +738,10 @@ def check_active_spice(ctx):
     write_json(ctx.work / 'binding.json', {'candidate_id': ctx.manifest['candidate_id'], **binding})
     ctx.evidence('model-manifest.json', 'binding.json')
     ctx.result['details'].update(binding=binding, models=manifest)
+    if manifest.get('staged_vswitch_instances'):
+        ctx.result['limitations'].append(
+            'PSpice VSWITCH devices with Von or Voff use logarithmic interpolation and a 1 TΩ '
+            'control input. See the staged models for the exact ngspice expressions.')
     ctx.result['limitations'].append(
         'Only declared captured models, connected complete native pin inventories, ideal R/C/L, '
         'explicit sources and declared transient/AC/DC scalar conditions are covered. No NC/multi-unit '

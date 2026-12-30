@@ -16,7 +16,7 @@ netlist and simulation checks are declared.
 ## Declaration
 
 Use `params.contract: "active-spice/1"` and an explicit `dialect` of `ngspice`
-or `ngspice-ps` (native PSpice compatibility, without model translation).
+or `ngspice-ps` (PSpice compatibility, including [continuous switches](#continuous-pspice-switches)).
 `netlist_check` must identify an earlier successful native `netlist` check for
 the same candidate. `ground_net` selects one actual native net as SPICE zero;
 all other nets receive generated identifiers, with a retained reverse map.
@@ -110,9 +110,8 @@ and per-invocation 600-second timeout also apply.
 Full comment lines may contain non-ASCII vendor text. Before parsing and
 staging, those bytes become literal ASCII escapes such as `\x96`; active
 statements remain strictly ASCII. Original captured bytes and their hashes stay
-unchanged, and the model manifest separately binds the staged files. This
-normalizes comments only, without interpreting an encoding or changing circuit
-statements. Comment encodings cannot introduce directives or logical newlines.
+unchanged, and the model manifest separately binds the staged files.
+Comment encodings cannot introduce directives or logical newlines.
 
 The initial dialect accepts ASCII `.SUBCKT`, `.ENDS`, `.MODEL`, `.PARAM`, and
 captured `.INCLUDE` outside subcircuits, plus R/C/L, literal DC V/I, E/F/G/H,
@@ -131,9 +130,9 @@ write it. Other directives need their arguments, and a directive word after a
 statement's first token, including through a continuation (`.ends` then
 `+ .control`), is refused.
 
-Continuations and directive case are normalized for validation. Generated
-copies preserve original model text except validated include-path rewrites;
-captured originals remain untouched. Alternate comment delimiters, quoted
+Continuations and directive case are normalized for validation. Only the
+copies supplied to ngspice have their include paths, comment encodings and
+continuous PSpice switches adjusted. Alternate comment delimiters, quoted
 expressions, `.LIB` sections, `.FUNC`, encrypted models, XSPICE/code models,
 file-driven sources, user control blocks, analyses, measurements and termination
 commands are unsupported. File-reading/output keywords and unrecognized function
@@ -142,6 +141,31 @@ arguments, generated net IDs, numeric source declarations and output paths.
 `ngspice -n -b` disables startup-file loading and runs in the existing networkless
 sandbox, with validated staged models mounted read-only. No new dependency or
 sandbox network permission is needed.
+
+### Continuous PSpice switches
+
+For `ngspice-ps`, an S device whose VSWITCH model specifies `Von` or `Voff`
+uses the [logarithmic switch curve in the ngspice manual](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf#page=200).
+Some native switch implementations [substitute the wrong resistance](benchmarks/ngspice-inverse-switch-2026-10-24.md)
+when `Ron` exceeds `Roff`. Exchanging the two labels can also lose a
+microohm endpoint. The coordinator writes this curve directly as a current
+source in the staged model, with a 1 TΩ load across the control pins.
+
+1. Compute `t = (Vcontrol - Voff) / (Von - Voff)` and clip it to the range 0 to 1.
+2. Set `f = t² (3 - 2t)`. Resistance is `Roff^(1 - f) × Ron^f`.
+3. Divide the voltage across the two switched terminals by that resistance.
+
+The thresholds can run in either direction and must differ. Both resistances
+must be positive. The defaults are 1 Ω on, 1 MΩ off, 1 V on and 0 V off.
+Use literal values or static parameter expressions in braces. The simulator
+evaluates model parameters in their original scope. Delay fields and extra
+instance options are unsupported. SW and hysteretic VT/VH switches still
+use native ngspice, as do models in the plain `ngspice` dialect.
+
+To inspect a run, compare the captured file under `inputs/` with the copy
+under `work/<check>/models/`. The result flags the conversion and the model
+manifest gives the original and generated hashes. User models still cannot
+supply behavioral B devices.
 
 ## Measurements and evidence
 
@@ -180,13 +204,11 @@ and calibration functions. Complete bound violations are `ok/defect` and still
 need sealed, mapped witnesses for accepted defects. Owner review remains
 separate from implementation and peer review.
 
-The supported container uses ngspice 47 with a general correction for inverse
-voltage-controlled switches. Stock 42 and 47 can silently substitute the wrong
-resistance at a switch threshold; a vendor model can then appear to fail even
-though its internal regulator is operating. The container runs a 20-point
-independent switch qualification and the native active check has an analytic
-RC/switch regression. See [container installation](container.md). Arbitrary
-unqualified local simulator builds do not inherit this evidence.
+The [container](container.md) also qualifies its own ngspice 47 switch
+correction against 20 independent operating points. Local active checks use
+the continuous switch model above. The native tests exercise an RC transient,
+DC sweeps and the AC slope through a loaded control port. Other models and
+simulator builds need their own qualification.
 
 These checks establish only declared conditions using supplied models. Effects
 absent from model coverage, tolerances, thermal behavior, PCB parasitics, EMC,

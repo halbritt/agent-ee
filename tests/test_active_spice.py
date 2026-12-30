@@ -530,6 +530,7 @@ class NativeActiveTests(unittest.TestCase):
             'S1 drive OUT control 0 inverse\nRload OUT 0 1\n'
             '.model inverse VSWITCH Roff=1e-6 Ron=1e6 Voff=0 Von=1m\n'
             'RVP VP 0 1e9\nRVN VN 0 1e9\n.ends buffer\n')
+        original = digest(self.source / 'owned.lib')
         params = self.scope['checks'][1]['params']
         params['dialect'] = 'ngspice-ps'
         params['analyses'] = params['analyses'][:1]
@@ -538,6 +539,16 @@ class NativeActiveTests(unittest.TestCase):
         self.assertEqual((result['execution'], result['outcome']), ('ok', 'pass'), result)
         expected = .1 * (1 - math.exp(-1)) / (1 + 1e-6)
         self.assertAlmostEqual(result['details']['metrics']['out_1ms']['value'], expected, delta=3e-6)
+        models = result['details']['models']
+        rel = params['model_files'][0]
+        staged = run / 'work/active/models' / rel
+        self.assertEqual(models['files'][rel], original)
+        self.assertEqual(digest(run / 'inputs' / rel), original)
+        self.assertEqual(digest(self.source / 'owned.lib'), original)
+        self.assertNotEqual(original, digest(staged))
+        self.assertEqual(models['generated_sha256'][rel], digest(staged))
+        self.assertEqual(models['staged_vswitch_instances'], 1)
+        self.assertTrue(any('VSWITCH' in line for line in result['limitations']))
         verify_evidence(run, results, required=True)
 
     def test_directive_after_bare_subcircuit_end_refused_before_solver(self):
