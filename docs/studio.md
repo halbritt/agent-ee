@@ -48,6 +48,8 @@ cd agent-ee-0.2.0rc1-linux-x86_64
 
 Leave the terminal open. If the browser does not open, copy the private loopback link from the terminal. It changes each time you start Studio. Press Ctrl+C to stop the server. There is no separate frontend build, router checkout, account or compiler required for the starter.
 
+The Linux downloads include the CLI, the editable examples and both native engines. Use the [source checkout](https://github.com/halbritt/agent-ee#build-from-source) for commands that depend on repository test boards, benchmark inputs or campaign profiles. Those files stay out of the application packages.
+
 ## Make a board
 
 1. On **New board**, start with the RC low-pass filter. Choose **Board thickness** to match the parts, or keep the 1.2 mm default. The starter makes a 30 × 20 mm board with two headers, a 10 kΩ resistor and a 100 nF capacitor. Try other values or dimensions. The sketch shows the idea before placement.

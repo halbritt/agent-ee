@@ -37,7 +37,11 @@ class ReleaseTests(unittest.TestCase):
                          'docs/file-origins.json', 'crates/kicad-route/UPSTREAM',
                          'scripts/build_placement_engine.py', str(release.PLANNER), str(release.ROUTER),
                          'fixtures/fab-export/jlc-templates.json'} <= files)
-        self.assertFalse(any(p.startswith(('evidence/', 'references/', 'benchmarks/', 'profiles/'))
+        maps = {p for p in files if p.startswith('references/')}
+        self.assertIn('references/package-map/kicad-10.0.9-lcsc-1.json', maps)
+        for path in maps:
+            self.assertRegex(path, r'^references/package-map/(generate\.py|kicad-\d+\.\d+\.\d+-lcsc-1\.json)$')
+        self.assertFalse(any(p.startswith(('evidence/', 'benchmarks/', 'profiles/'))
                              or p.endswith(('.log', '.pyc', '.pdf', '.kicad_pcb', '.kicad_sch'))
                              or Path(p).name in ('auth.json', 'project.json')
                              for p in files))

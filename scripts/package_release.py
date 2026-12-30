@@ -26,7 +26,7 @@ SOURCES = (
     'studio', 'bin/agent-ee', 'deployment/agent-ee.desktop', 'src/agent_ee', 'crates/placement-engine',
     'crates/kicad-route', 'scripts/build_placement_engine.py', 'pyproject.toml',
     'LICENSE', 'docs/studio.md', 'docs/file-origins.json', 'docs/third-party-origins.md',
-    'docs/design-compile.md', 'fixtures/design-examples',
+    'docs/design-compile.md', 'fixtures/design-examples', 'references/package-map',
     'fixtures/fab-export/jlc-bom-template.csv', 'fixtures/fab-export/jlc-cpl-template.csv',
     'fixtures/fab-export/jlc-templates.json',
 )

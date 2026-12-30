@@ -42,6 +42,8 @@ These commands use the extracted directory. For a system installation replace `.
 
 ### Build from source
 
+Use a checkout for development and commands that use repository test boards, benchmark inputs or campaign profiles. The Linux packages omit those files.
+
 ```sh
 git clone https://github.com/halbritt/agent-ee.git
 cd agent-ee

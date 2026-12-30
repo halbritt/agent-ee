@@ -81,9 +81,10 @@ answer. The ordinary coordinator seal covers these and the netlist artifacts.
 One table is committed per KiCad footprint library release, named
 `references/package-map/kicad-<release>-lcsc-1.json` and produced by
 [`generate.py`](../references/package-map/generate.py) from the file names in
-that release's footprint library:
-[10.0.7](../references/package-map/kicad-10.0.7-lcsc-1.json) and
-[10.0.8](../references/package-map/kicad-10.0.8-lcsc-1.json). Generation and
+that release's footprint library. Tables are available for
+[10.0.7](../references/package-map/kicad-10.0.7-lcsc-1.json),
+[10.0.8](../references/package-map/kicad-10.0.8-lcsc-1.json) and
+[10.0.9](../references/package-map/kicad-10.0.9-lcsc-1.json). Generation and
 the rung-1 scaffold use the table of the installed `kicad-footprints` release
 (`generate.package_map_path`). The image install record names that release
 ([container.md](container.md#kicad)); a host without a record reads it from its
