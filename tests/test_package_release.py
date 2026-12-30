@@ -1,5 +1,6 @@
 """The Linux download must survive relocation and exclude local scratch and old captures."""
 import json
+import re
 import shutil
 from pathlib import Path
 import sys
@@ -7,6 +8,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
@@ -14,6 +16,33 @@ with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_download_guides_link_to_bundled_files_or_the_matching_revision(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        files = [path for path in release.release_files() if path.suffix == '.md']
+        revision = release.git('rev-parse', 'HEAD')
+        archive = base / 'manual.tar.gz'
+        release.write_archive(archive, 'app', 1700000000, files, {}, revision=revision)
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(base, filter='data')
+        app = base / 'app'
+        self.assertIn('](docs/design-compile.md)', (app / 'README.md').read_text())
+        self.assertIn('](design-compile.md)', (app / 'docs/studio.md').read_text())
+        compiler = (app / 'docs/design-compile.md').read_text()
+        self.assertIn(f'/blob/{revision}/docs/fab-export.md#hand-assembly)', compiler)
+        self.assertIn('](#hand-assembly)', compiler)
+        for page in app.rglob('*.md'):
+            for href in re.findall(r'\]\(([^()\s]+)\)', page.read_text()):
+                url = urlsplit(href)
+                if not url.scheme and url.path:
+                    target = (page.parent / unquote(url.path)).resolve()
+                    self.assertTrue(target.is_relative_to(app) and target.exists(), (page, href))
+
+    def test_download_does_not_mask_a_missing_source_link(self):
+        source = Path('docs/studio.md')
+        for href in ('missing-design-guide.md', '../../private.md'):
+            with self.subTest(href=href), self.assertRaisesRegex(ValueError, 'Missing documentation target'):
+                release.guide_links(f'[guide]({href})'.encode(), source, source, [], 'HEAD')
+
     def test_router_wrapper_identity_does_not_depend_on_checkout_location(self):
         env = release.build_native.router_environment()
         wrapper = env['RUSTC_WORKSPACE_WRAPPER']

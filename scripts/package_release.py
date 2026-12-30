@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import build_native
 import build_placement_engine as placement
@@ -77,7 +78,27 @@ def dependency_notices():
     return '\n'.join(output).encode('utf-8')
 
 
-def write_archive(target, prefix, epoch, files, extra):
+def guide_links(data, source, destination, files, revision):
+    """Keep included guides offline and link omitted material to this source revision."""
+    def relocate(match):
+        href = match[0]
+        link = urlsplit(href)
+        if link.scheme or link.netloc or not link.path:
+            return href
+        target = Path(os.path.normpath(source.parent / unquote(link.path)))
+        if target.is_absolute() or '..' in target.parts or not (ROOT / target).exists():
+            raise ValueError(f'Missing documentation target {href} in {source}')
+        if target in files or any(target in path.parents for path in files):
+            path = quote(os.path.relpath(target, destination.parent))
+        else:
+            kind = 'tree' if (ROOT / target).is_dir() else 'blob'
+            path = f'https://github.com/halbritt/agent-ee/{kind}/{revision}/{quote(str(target))}'
+        return urlunsplit(('', '', path, link.query, link.fragment))
+
+    return re.sub(r'(?<=\]\()[^()\s]+(?=\))', relocate, data.decode()).encode()
+
+
+def write_archive(target, prefix, epoch, files, extra, *, revision=None):
     """Only regular files with normalized timestamps, modes and ownership."""
     with target.open('wb') as stream, gzip.GzipFile(fileobj=stream, filename='', mode='wb', mtime=epoch) as gz:
         with tarfile.open(fileobj=gz, mode='w|') as archive:
@@ -90,6 +111,10 @@ def write_archive(target, prefix, epoch, files, extra):
                 if not path.is_file() or path.is_symlink() or path.resolve() != path:
                     raise ValueError(f'Expected a regular file at {rel}')
                 data = path.read_bytes()
+                if revision and rel.suffix == '.md' and rel.parent in (Path('docs'), Path('crates/placement-engine')):
+                    if rel == Path('docs/studio.md'):
+                        add('README.md', guide_links(data, rel, Path('README.md'), files, revision), 0o644)
+                    data = guide_links(data, rel, rel, files, revision)
                 if rel in (PLANNER, ROUTER):
                     for directory in (ROOT, Path.home()):
                         if directory.parent != directory and os.fsencode(directory) + b'/' in data:
@@ -168,14 +193,13 @@ def package(out, cache, *, deb=False):
                    placement_build=info['toolchain'], engines={p.name: placement.sha(ROOT / p) for p in (PLANNER, ROUTER)})
     extra = {
         'RELEASE.json': (json.dumps(release, indent=2, sort_keys=True) + '\n').encode(),
-        'README.md': (ROOT / 'docs/studio.md').read_bytes(),
         'RUST-NOTICES.txt': dependency_notices(),
     }
     prefix = f'agent-ee-{__version__}-linux-x86_64'
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         artifact = Path(tmp) / f'{prefix}.tar.gz'
-        write_archive(artifact, prefix, epoch, release_files(), extra)
+        write_archive(artifact, prefix, epoch, release_files(), extra, revision=head)
         artifacts = [artifact]
         if deb:
             artifacts.append(make_deb(Path(tmp), artifact, prefix, epoch))

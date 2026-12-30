@@ -156,7 +156,7 @@ function updateStart() {
     (mode === 'prose' && !config.prose) || invalid;
   $('privacy').textContent = mode === 'prose'
     ? config.prose ? 'Uses your Codex subscription' : 'Generation is off · You can save the brief'
-    : invalid ? 'Fix the design JSON before building' : 'Runs locally without a model';
+    : invalid ? 'Fix the design JSON before building' : 'Works offline without AI';
 }
 
 async function checkTools() {
