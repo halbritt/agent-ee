@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
 import { OrbitControls } from '/vendor/OrbitControls.js';
+import { depthRange } from './camera.js';
 
 export async function display(container, url, signal, fail) {
   // KiCad exports a self-contained GLB. A model cannot redirect the browser to
@@ -53,14 +54,24 @@ export async function display(container, url, signal, fail) {
   const reflection = generator.fromScene(studio);
   generator.dispose();
   scene.environment = reflection.texture;
-  const camera = new THREE.PerspectiveCamera(34, 1, radius / 1000, radius * 1000);
+  const camera = new THREE.PerspectiveCamera(34);
   const controls = new OrbitControls(camera, canvas);
   controls.minDistance = radius / 20;
   controls.maxDistance = radius * 20;
+  const viewAxis = new THREE.Vector3();
+  function draw() {
+    // KiCad separates copper, mask and pads by microns. A fixed near plane
+    // at inspection distance loses the depth needed to hide covered copper.
+    const { near, far } = depthRange(size, radius, camera.position, camera.getWorldDirection(viewAxis));
+    camera.near = near;
+    camera.far = far;
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+  }
   let frame;
   function render() {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => renderer.render(scene, camera));
+    frame = requestAnimationFrame(draw);
   }
 
   // Fit every corner of the saved model's bounding box in the perspective
@@ -90,7 +101,6 @@ export async function display(container, url, signal, fail) {
     if (!width || !height) return;
     const previous = camera.aspect;
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     if (Math.abs(previous - camera.aspect) > .01) fit();
     else render();
@@ -127,7 +137,7 @@ export async function display(container, url, signal, fail) {
     return true;
   }
   function snapshot() {
-    renderer.render(scene, camera);
+    draw();
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   }
   return { fit, zoom, move, snapshot };
