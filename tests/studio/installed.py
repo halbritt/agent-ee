@@ -2,7 +2,8 @@
 
 Run with a Python that has Playwright and an installed Chromium browser. The app
 itself uses the system Python declared in its launcher. Pass an extracted bundle
-and a fresh output directory. Use --open to inspect an existing starter instead.
+and a fresh output directory. Use --oscillator to build the offline JSON example,
+or --open to inspect a saved run.
 """
 import argparse
 from contextlib import contextmanager
@@ -75,10 +76,16 @@ def verify_files(page, project):
                 if name == 'kicad-project.zip':
                     assert {'.kicad_pro', '.kicad_sch', '.kicad_pcb', '.step'} <= {p.suffix.lower() for p in paths}
                     if 'OPEN-ME.txt' in package.namelist():
-                        assert 'project/rc_filter.kicad_pro' in package.read('OPEN-ME.txt').decode()
+                        stem = 'rc_filter' if project['mode'] == 'starter' else 'timer555'
+                        assert f'project/{stem}.kicad_pro' in package.read('OPEN-ME.txt').decode()
     required = {'kicad-project.zip', 'manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv',
                 'drc.json', 'erc.json', 'checks.txt', 'design.json', 'versions.txt', 'schematic.pdf',
-                'board.glb', 'nets.json', 'response.csv'}
+                'board.glb', 'nets.json'}
+    if project['mode'] == 'starter':
+        required.add('response.csv')
+    else:
+        assert 'response.csv' not in data
+        assert json.loads(data['design.json']) == json.loads(project['design'])
     assert required <= data.keys(), sorted(required - data.keys())
     assert data['board.glb'].startswith(b'glTF')
     assert data['schematic.pdf'].startswith(b'%PDF-')
@@ -202,10 +209,22 @@ def inspect(page, project, output):
     expect(stages).to_be_hidden()
     shot('nets-phone')
     page.set_viewport_size({'width': 1440, 'height': 960})
-    for tab in ('parts', 'signal', 'checks', 'inputs'):
+    for tab in ('parts', 'checks', 'inputs'):
         page.locator(f'[data-tab="{tab}"]').click()
         shot(tab)
-    page.locator('[data-tab="signal"]').click()
+    if project['mode'] == 'starter':
+        page.locator('[data-tab="signal"]').click()
+        shot('signal')
+        check_signal(page, project)
+    else:
+        expect(page.locator('[data-tab="signal"]')).to_be_hidden()
+        expect(page.locator('#submitted')).to_be_hidden()
+    data = verify_files(page, project)
+    shot('files')
+    return data
+
+
+def check_signal(page, project):
     probe = page.locator('.trace svg')
     probe.press('End')
     samples = project['output']['response']['samples']
@@ -216,12 +235,9 @@ def inspect(page, project, output):
     expect(probe).to_have_attribute('aria-valuenow', '1')
     probe.click()
     assert 1 < int(probe.get_attribute('aria-valuenow')) < len(samples) - 1
-    data = verify_files(page, project)
-    shot('files')
-    return data
 
 
-def check_inspection(browser, output, data):
+def check_inspection(browser, output, data, *, transient):
     """Read the downloaded file without Studio, a workspace or any network access."""
     report = output / 'inspection.html'
     report.write_bytes(data)
@@ -231,7 +247,10 @@ def check_inspection(browser, output, data):
     page.goto(report.resolve().as_uri())
     expect(page.locator('img')).to_have_count(6)
     expect(page.locator('main')).to_contain_text('Check results')
-    expect(page.locator('main')).to_contain_text('Simulated step response')
+    if transient:
+        expect(page.locator('main')).to_contain_text('Simulated step response')
+    else:
+        expect(page.locator('main')).not_to_contain_text('Simulated step response')
     assert page.locator('img').evaluate_all(
         'items => items.every(i => i.src.startsWith("data:image/png;base64,") && i.naturalWidth > 0)')
     for width in (390, 1180):
@@ -245,7 +264,26 @@ def check_inspection(browser, output, data):
     page.close()
 
 
-def exercise(app, output, existing):
+def start_oscillator(page, output):
+    page.locator('[data-mode="design"]').click()
+    page.get_by_role('button', name='Try 555 oscillator').click()
+    page.locator('#start').click(timeout=160000)
+    search = page.locator('#declared-search')
+    search.fill('output')
+    expect(page.locator('#declared-detail')).to_contain_text('U1.3')
+    # A real status poll must not recreate the controls or reset the selection.
+    key = urlsplit(page.url).fragment.split('/')[-1]
+    page.wait_for_event('response', predicate=lambda response: response.url.endswith('/api/jobs/' + key))
+    expect(search).to_be_focused()
+    expect(search).to_have_value('output')
+    page.locator('#declared-detail [data-part="U1"]').click()
+    expect(page.locator('#declared-detail')).to_contain_text('NE555')
+    page.screenshot(path=output / 'building.png', full_page=True)
+    page.locator('#declared-detail [data-net="CONTROL"]').click()
+    expect(page.locator('#declared-detail')).to_contain_text('C3.1')
+
+
+def exercise(app, output, existing, oscillator):
     output.mkdir(mode=0o700, parents=True)
     release = json.loads((app / 'RELEASE.json').read_text())
     for binary in (app / 'build/placement-engine/agent-ee-placement',
@@ -264,7 +302,9 @@ def exercise(app, output, existing):
                 if urlsplit(req.url).scheme in ('http', 'https') and urlsplit(req.url).netloc != urlsplit(url).netloc
                 else None)
         page.goto(url)
-        if not existing:
+        if oscillator:
+            start_oscillator(page, output)
+        elif not existing:
             page.locator('#drawing svg').wait_for()
             page.locator('#tools .dot[data-ok=true], #tools .dot[data-ok=false]').wait_for(timeout=160000)
             page.locator('#tools').click()
@@ -318,6 +358,9 @@ def exercise(app, output, existing):
         if project['state'] != 'complete':
             raise AssertionError(project.get('error', project['state']))
         print('Inspecting', root, flush=True)
+        timer = project['mode'] == 'design'
+        if not existing:
+            assert project['mode'] == ('design' if oscillator else 'starter')
         data = inspect(page, project, output)
         if not existing:
             assert 'all-files.zip' in data
@@ -327,12 +370,12 @@ def exercise(app, output, existing):
                 assert checksum in data['versions.txt'].decode(), binary
             page.locator('[data-tab="summary"]').click()
             assert download(page, page.locator('#summary a[download="inspection.html"]')) == data['inspection.html']
-            check_inspection(browser, output, data['inspection.html'])
+            check_inspection(browser, output, data['inspection.html'], transient=not timer)
             page.locator('[data-tab="parts"]').click()
             assert download(page, page.locator('#parts a[download="assembly.html"]')) == data['assembly.html']
             guide = browser.new_page(viewport={'width': 930, 'height': 1040})
             guide.set_content(data['assembly.html'].decode())
-            expect(guide.locator('article')).to_have_count(4)
+            expect(guide.locator('article')).to_have_count(8 if timer else 4)
             expect(guide.locator('main')).to_contain_text('R1 · 10k')
             assert all(guide.locator('use').evaluate_all('items => items.map(item => item.getBBox().width > 0)'))
             guide.locator('input').first.check()
@@ -341,14 +384,17 @@ def exercise(app, output, existing):
             guide.close()
         page.reload()
         page.locator('#media[data-ready=true]').wait_for()
-        if not existing:
+        if not existing and not timer:
             page.locator('#edit-json').click()
             page.locator('#source').wait_for()
             assert json.loads(page.locator('#source').input_value()) == json.loads(data['design.json'])
             page.go_back()
             page.locator('#media[data-ready=true]').wait_for()
         page.locator('#edit').click()
-        page.locator('#drawing svg').wait_for()
+        if timer:
+            expect(page.locator('#source')).to_have_value(project['design'])
+        else:
+            page.locator('#drawing svg').wait_for()
         assert not external, external
         assert not errors, errors
         browser.close()
@@ -360,6 +406,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('app', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--open', type=Path, dest='existing')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--open', type=Path, dest='existing')
+    mode.add_argument('--oscillator', action='store_true')
     args = parser.parse_args()
-    exercise(args.app.resolve(), args.output.resolve(), args.existing and args.existing.resolve())
+    exercise(args.app.resolve(), args.output.resolve(), args.existing and args.existing.resolve(), args.oscillator)
