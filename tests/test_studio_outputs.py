@@ -499,10 +499,22 @@ class StudioOutputTests(unittest.TestCase):
 
     def test_downloads_match_final_package_bytes_and_unpriced_bom(self):
         stage, files, checks = self._package()
-        bom = studio_outputs._manufacturing(self.run, self.report, stage, SCOPE, files, checks, self.out)
+        fab, manifest, bom = studio_outputs._manufacturing(self.run, self.report, stage, SCOPE, files, checks, self.out)
         self.assertEqual(bom, [dict(references='R1,R2', footprint='R0603', quantity=2, value='100k',
                                     manufacturer='', part_number='', supplier_code='')])
+        settings = studio_outputs._order_settings(dict(thickness_mm=1.6, layers=2))
+        job = dict(ordering=settings, assembly='hand', metrics=[dict(label='Board size', value='20 × 30 mm')],
+                   fit=dict(summary='One pin needs review.', rows=[], notes=['Verify pin diameter.']))
+        studio_outputs._manufacturing_archive(fab, manifest, job, 'test.kicad_pcb', {'profile': '1 oz copper'},
+                                              self.root, self.out)
         with zipfile.ZipFile(self.out / 'manufacturing.zip') as archive:
+            note = archive.read('ORDERING.txt').decode()
+            self.assertIn('1.6 mm nominal thickness and 2 copper layers', note)
+            self.assertIn('test.kicad_pcb', note)
+            self.assertIn('20 × 30 mm', note)
+            self.assertIn('1 oz copper', note)
+            self.assertIn('Verify pin diameter.', note)
+            self.assertEqual(archive.read('manifest.json'), (fab / 'manifest.json').read_bytes())
             self.assertIn('drill/test.drl', archive.namelist())
             self.assertIn('drill/test-drl_map.gbr', archive.namelist())
             for path in ('gerbers.zip', 'bom.csv', 'cpl.csv'):
@@ -513,6 +525,10 @@ class StudioOutputTests(unittest.TestCase):
                 for name in members:
                     self.assertEqual(bare.read(Path(name).name), archive.read(name))
         self.assertEqual((self.out / 'cpl.csv').read_text(), 'checked placement file')
+
+    def test_missing_native_thickness_never_assumes_a_default_in_order_instructions(self):
+        for facts in (None, {'layers': 2}, {'layers': 2, 'thickness_mm': None}):
+            self.assertIn('Confirm the thickness', studio_outputs._order_settings(facts))
 
     def test_bare_board_needs_every_approved_layer_and_both_drills(self):
         stage, _, _ = self._package()

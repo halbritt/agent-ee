@@ -2,8 +2,8 @@
 
 Run with a Python that has Playwright and an installed Chromium browser. The app
 itself uses the system Python declared in its launcher. Pass an extracted bundle
-and a fresh output directory. Use --oscillator to build the offline JSON example,
-or --open to inspect a saved run.
+and a fresh output directory. Use --thickness-mm 1.6 to select the thicker
+filter, --oscillator to build the offline JSON example or --open to inspect a saved run.
 """
 import argparse
 from contextlib import contextmanager
@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -340,7 +341,37 @@ def start_oscillator(page, output):
     expect(page.locator('#declared-detail')).to_contain_text('C3.1')
 
 
-def exercise(app, output, existing, oscillator):
+def check_stack(project, data, nominal):
+    """Cross-check the actual files from the browser, independent of the Studio renderer."""
+    assert json.loads(data['design.json'])['board']['thickness_mm'] == nominal
+    measurements = {m['label']: m['value'] for m in project['output']['metrics']}
+    assert measurements['Nominal thickness'] == f'{nominal:g} mm'
+    with zipfile.ZipFile(io.BytesIO(data['kicad-project.zip'])) as z:
+        board, = [name for name in z.namelist() if name.endswith('.kicad_pcb')]
+        saved = z.read(board)
+        assert float(re.search(rb'\(general\s+\(thickness\s+([0-9.]+)\)', saved)[1]) == nominal
+    with zipfile.ZipFile(io.BytesIO(data['manufacturing.zip'])) as z:
+        assert json.loads(z.read('manifest.json'))['board_sha256'] == hashlib.sha256(saved).hexdigest()
+        assert float(json.loads(z.read('pcb_summary.json'))['board']['board_thickness'].split()[0]) == nominal
+        note = z.read('ORDERING.txt').decode()
+        assert f'{nominal:g} mm nominal thickness and 2 copper layers' in note
+        assert Path(board).name in note and '1 oz copper' in note
+        assert project['output']['ordering'] in note and 'via-treatment.txt' in note
+        if project['mode'] == 'design':
+            assert 'JST lists 1.6 mm' in note
+    # KiCad exports the board in metres, with Y through the substrate. The copper
+    # position bounds include both outside faces, unlike the bare core mesh.
+    model = data['board.glb']
+    assert model[16:20] == b'JSON'
+    scene = json.loads(model[20:20 + int.from_bytes(model[12:16], 'little')])
+    copper, = [m for m in scene['meshes'] if m.get('name', '').endswith('_copper')]
+    bounds = [scene['accessors'][p['attributes']['POSITION']] for p in copper['primitives']]
+    span = 1000 * (max(b['max'][1] for b in bounds) - min(b['min'][1] for b in bounds))
+    assert abs(span - nominal) < 0.00002, (span, nominal)
+    print(f'{nominal:g} mm in the design, saved PCB, fabrication package and model.', flush=True)
+
+
+def exercise(app, output, existing, oscillator, thickness_mm=None):
     output.mkdir(mode=0o700, parents=True)
     release = json.loads((app / 'RELEASE.json').read_text())
     for binary in (app / 'build/placement-engine/agent-ee-placement',
@@ -410,6 +441,8 @@ def exercise(app, output, existing, oscillator):
             expect(page.locator('#design-info .design-facts')).to_contain_text('1.6 mm')
             page.locator('#defaults').click()
             expect(page.locator('#value-thickness_mm')).to_have_value('1.2')
+            if thickness_mm is not None:
+                page.locator('#value-thickness_mm').select_option(str(thickness_mm))
             page.locator('#name').fill('Signal filter')
             page.screenshot(path=output / 'starter.png', full_page=True)
             page.locator('#start').click()
@@ -428,13 +461,15 @@ def exercise(app, output, existing, oscillator):
         if not existing:
             assert 'all-files.zip' in data
             assert 'bare-board.zip' in data
+            check_stack(project, data, thickness_mm or 1.2)
             assert project['name'] in data['checks.txt'].decode()
             fit = project['output']['fit']
             assert len(fit['rows']) == 4
             assert 'Through-hole fit review' in data['checks.txt'].decode()
             assert 'Through-hole fit' in data['inspection.html'].decode()
             if timer:
-                page.locator('#review-links [aria-controls="pin-fit"]').click()
+                page.locator('#review-links [aria-controls="pin-fit"]').focus()
+                page.keyboard.press('Enter')
                 expect(page.locator('#pin-fit[open] > summary')).to_be_focused()
                 for name in ('checks.txt', 'inspection.html', 'assembly.html'):
                     assert 'JST lists 1.6 mm' in data[name].decode()
@@ -444,7 +479,10 @@ def exercise(app, output, existing, oscillator):
                 assert release[key] in data['versions.txt'].decode(), key
             for binary, checksum in release['engines'].items():
                 assert checksum in data['versions.txt'].decode(), binary
+            page.locator('[data-tab="files"]').click()
+            expect(page.locator('#files')).to_contain_text(project['output']['ordering'])
             page.locator('[data-tab="summary"]').click()
+            expect(page.locator('#summary')).to_contain_text(project['output']['ordering'])
             expect(page.locator('#summary')).to_contain_text(project['output']['placement_search'])
             assert download(page, page.locator('#summary a[download="bare-board.zip"]')) == data['bare-board.zip']
             assert download(page, page.locator('#summary a[download="inspection.html"]')) == data['inspection.html']
@@ -479,6 +517,8 @@ def exercise(app, output, existing, oscillator):
             expect(page.locator('#source')).to_have_value(project['design'])
         else:
             page.locator('#drawing svg').wait_for()
+            if not existing:
+                expect(page.locator('#value-thickness_mm')).to_have_value(str(thickness_mm or 1.2))
         assert not external, external
         assert not errors, errors
         browser.close()
@@ -493,5 +533,7 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--open', type=Path, dest='existing')
     mode.add_argument('--oscillator', action='store_true')
+    mode.add_argument('--thickness-mm', type=float, choices=(1.2, 1.6))
     args = parser.parse_args()
-    exercise(args.app.resolve(), args.output.resolve(), args.existing and args.existing.resolve(), args.oscillator)
+    exercise(args.app.resolve(), args.output.resolve(), args.existing and args.existing.resolve(),
+             args.oscillator, args.thickness_mm)

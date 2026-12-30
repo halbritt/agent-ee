@@ -112,14 +112,42 @@ def _manufacturing(run, report, stage, scope, files, rows, out):
             or any(files.get(name) != pin for name, pin in package['native_files'].items())):
         raise ValueError('Fabrication files do not match the checked KiCad project')
     manifest = read_json(fab / 'manifest.json')
-    _archive(out / 'manufacturing.zip', fab, [*manifest['files'], 'manifest.json'])
     _bare_board(fab, manifest, out)
     for name in fab_package.REQUIRED_FILES:
         shutil.copyfile(fab / name, out / name)
     with (out / 'bom.csv').open(encoding='utf-8', newline='') as stream:
-        return [dict(references=row['Designator'], footprint=row['Footprint'], quantity=int(row['Quantity']),
-                     value=row['Comment'], manufacturer=row['Manufacturer'], part_number=row['Partnumber'],
-                     supplier_code=row['LCSC Part #']) for row in csv.DictReader(stream)]
+        bom = [dict(references=row['Designator'], footprint=row['Footprint'], quantity=int(row['Quantity']),
+                    value=row['Comment'], manufacturer=row['Manufacturer'], part_number=row['Partnumber'],
+                    supplier_code=row['LCSC Part #']) for row in csv.DictReader(stream)]
+    return fab, manifest, bom
+
+
+def _order_settings(facts):
+    if not facts or facts.get('thickness_mm') is None or not facts.get('layers'):
+        return 'Confirm the thickness and layer count in KiCad before choosing supplier settings.'
+    return (f'Select {facts["thickness_mm"]:g} mm nominal thickness and {facts["layers"]} copper layers '
+            'on the supplier form.')
+
+
+def _manufacturing_archive(fab, manifest, job, board_filename, profiles, scratch, out):
+    """Keep the setup note outside the original manifest and flat CAM import."""
+    lines = [f'Ordering checks for {board_filename}', '', job['ordering']]
+    for label in dict.fromkeys(profiles.values()):
+        if label:
+            lines.append(label)
+    dimensions = next((m['value'] for m in job['metrics'] if m['label'] == 'Board size'), None)
+    if dimensions:
+        lines.append('Outline ' + dimensions)
+    lines.extend(['', _ASSEMBLY[job['assembly']], _PHYSICAL, '',
+                  'Preview the Gerbers and both Excellon files together. Check the outline, layer order,',
+                  'plated and unplated hole alignment and via-treatment.txt. Drill maps are for reference.',
+                  'Confirm copper weight, finished thickness, tolerances and hole sizes with your supplier.',
+                  'Compare the BOM and placement angles with the assembly preview. Check part ratings and stock.'])
+    if job.get('fit'):
+        lines.extend(['', 'Through-hole fit review', *studio_mechanics.text_lines(job['fit'])])
+    note = scratch / 'ORDERING.txt'
+    note.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    _archive(out / 'manufacturing.zip', fab, [*manifest['files'], 'manifest.json'], include=[(note.name, note)])
 
 
 def _final_check(rows, kind):
@@ -452,6 +480,8 @@ def _report(job, stage, report, rows, limitations, facts, versions, *, display_n
               f'Build KiCad version — {report["inputs"]["runtime"].get("kicad_version", "unavailable")}']
     lines.extend(f'{name} for inspection — {version}' for name, version in versions.items())
     lines += ['', _ASSEMBLY[job['assembly']], _PHYSICAL]
+    if job.get('ordering'):
+        lines += [job['ordering'], 'Read ORDERING.txt and via-treatment.txt in manufacturing.zip.']
     for obligation in job['physical_obligations']:
         lines += [f'{obligation["id"]} ({obligation["status"]}) — {obligation["criterion"]}',
                   f'  Procedure — {obligation["procedure"]}']
@@ -541,7 +571,7 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
     if accepted:
         if stage.name != 'package':
             raise ValueError('Accepted build lacks a completed package')
-        released = _manufacturing(run, report, stage, scope, files, rows, out)
+        fab, manifest, released = _manufacturing(run, report, stage, scope, files, rows, out)
     groups = plan.get('placement', {}).get('groups')
     facts, views, notices, versions = studio_render.inspect(
         stage.candidate, scope, groups, scratch, out, progress=progress)
@@ -554,6 +584,9 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
     if fit:
         job['fit'] = fit
         job['warnings'].extend(fit_warnings)
+    if accepted:
+        job['ordering'] = _order_settings(facts)
+        _manufacturing_archive(fab, manifest, job, board_filename, profiles, scratch, out)
     _project(stage.candidate, scope, files, out, scratch, accepted=accepted, fit_warnings=fit_warnings)
     if search := _placement_search(stages):
         job['placement_search'] = search

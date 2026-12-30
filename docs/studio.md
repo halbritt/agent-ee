@@ -117,7 +117,7 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `schematic.pdf`, PNG views, `board.glb` | Inspect the geometry. If WebGL is unavailable use the static images. |
 | `response.csv` | Drag on the **Signal** chart or use the arrow keys to inspect plotted ngspice samples. The CSV contains the full trace. |
 | `bare-board.zip` | Open this flat archive in a bare-board preview. It has the checked Gerber layers and two Excellon drill files, one for plated holes and one for unplated holes. |
-| `manufacturing.zip` | Keep the full manufacturing package for review. It includes the individual layers, drills, maps, the original plot archive, BOM, positions, via instructions and manifest. |
+| `manufacturing.zip` | Read `ORDERING.txt` for thickness, layers, the checked fabrication profile and any through-hole fit notes. The package also includes the individual layers, drills, maps, the original plot archive, BOM, positions, via instructions and manifest. |
 | `gerbers.zip` | Use the original plot archive when you also want the reference drill drawings. The legends in `*-drl_map.gbr` may extend past the board outline. The hole coordinates come from the `.drl` files. |
 | `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |
 | `all-files.zip` | Save the individual downloads together. Keep this archive private and share only the manufacturing files your supplier asks for. |
@@ -127,7 +127,7 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 
 Open **Checks → Pin clearance and board thickness** when the board has through-hole pins. Studio measures the widest part of each modeled lead inside the board, relative to its own hole center. The **radial gap** is the nominal drill radius minus that distance. A negative number means the rigid model overlaps the nominal hole. Check whether a retention feature is designed to flex. Do not change drill sizes based on the model alone.
 
-The comparison uses the exported KiCad assembly and round plated through-holes. Slots, missing models, ambiguous geometry and leads that do not span the board can leave pins unmeasured. A positive gap describes the modeled position only. Check the exact part, insertion path, plating, tolerance and finished hole with your supplier. Studio carries these warnings into the inspection and hand assembly downloads and the project archive’s `OPEN-ME.txt`.
+The comparison uses the exported KiCad assembly and round plated through-holes. Within each hole the model must show one connected surface spanning the board. Slots, missing models, mismatched mesh edges and ambiguous geometry can leave pins unmeasured. A positive gap describes the modeled position only. Check the exact part, insertion path, plating, tolerance and finished hole with your supplier. Select **Review pin fit** when a warning appears. Studio also includes fit notes in the inspection and manufacturing downloads and carries warnings into the hand assembly guide and the project archive’s `OPEN-ME.txt`.
 
 For recognized KiCad through-hole footprints from the [JST XH](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf), [VH](https://www.jst-mfg.com/product/pdf/eng/eVH.pdf) and [PH](https://www.jst-mfg.com/product/pdf/eng/ePH.pdf) families, Studio also compares nominal board thickness with the family data sheet. A single listed thickness uses the project’s ±10% screening band. A published range is compared directly. This is a reminder based on the footprint. Confirm the exact component and use the design’s `thickness_fit` declaration for specific part limits.
 
@@ -135,7 +135,7 @@ For recognized KiCad through-hole footprints from the [JST XH](https://www.jst-m
 
 ### Before ordering
 
-Load **Bare board** first. Compare the edge cuts, drill alignment and copper layers with the saved KiCad project. Confirm the outline dimensions and nominal thickness shown in Studio. Read `via-treatment.txt` inside `manufacturing.zip` for any via-in-pad requirements. Check which files and process options your supplier expects. Store each build in a separate folder. The project name and KiCad board filename appear on the inspection report and hand assembly guide.
+Load **Bare board** first. Compare the edge cuts, drill alignment and copper layers with the saved KiCad project. Enter the nominal thickness and copper settings on the supplier form. The flat layer and drill files alone do not select them. Check the outline dimensions against `ORDERING.txt` and read `via-treatment.txt` inside `manufacturing.zip` for any via-in-pad requirements. Check which files and process options your supplier expects. Store each build in a separate folder. The project name and KiCad board filename appear on the inspection report and hand assembly guide.
 
 Hand-assembly designs refer to models relative to the extracted project. For a supplier project with a `lib3d` folder, launch KiCad with `KICAD10_3DMODEL_DIR` set to that folder’s absolute path to use the same models as the checks and renders.
 

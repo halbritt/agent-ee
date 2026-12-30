@@ -79,7 +79,10 @@ function overview(job, output, files, checks) {
     actions.append(...downloads.map((file) => linkTo(file, true)));
     section.append(actions);
     if (hasBareBoard) {
-      section.append(element('p', 'Preview Bare board in a Gerber viewer. The manufacturing package also includes assembly files and via instructions.'));
+      const hint = output.ordering
+        ? output.ordering + ' See ORDERING.txt in the manufacturing package.'
+        : 'The manufacturing package also includes assembly files and via instructions.';
+      section.append(element('p', 'Preview Bare board in a Gerber viewer. ' + hint));
     }
     if (downloads.some((f) => f.file === 'all-files.zip') && job.mode === 'prose') {
       section.append(element('p', 'The All files archive includes your original brief. Share only the files your manufacturer needs.'));
@@ -299,7 +302,7 @@ function checkList(checks, files, coordinates, pending = [], fit) {
   }
 }
 
-function fileList(files) {
+function fileList(files, ordering) {
   const labels = {
     project: 'KiCad project', fabrication: 'Manufacturing',
     inspection: 'Inspection', reports: 'Reports',
@@ -311,6 +314,7 @@ function fileList(files) {
     const list = element('div', '', 'downloads');
     list.append(element('h2', labels[key] || 'Other files'));
     if (group.some((item) => item.file === 'bare-board.zip')) {
+      if (ordering) list.append(element('p', ordering + ' See ORDERING.txt in manufacturing.zip.'));
       list.append(element('p', 'For the board outline, layers and drills, use bare-board.zip. The drill maps in gerbers.zip can extend past the outline. Read via-treatment.txt in manufacturing.zip before ordering.'));
     }
     for (const file of group) list.append(linkTo(file));
@@ -563,5 +567,5 @@ export function renderReport(job, starter, fresh) {
   overview(job, output, files, checks);
   checkList(checks, files, output.erc_coordinates, output.physical_obligations, output.fit);
   partsList(bom, files);
-  fileList(files);
+  fileList(files, output.ordering);
 }
