@@ -132,6 +132,13 @@ class StudioCase(unittest.TestCase):
                     self.assertEqual(self.request('api/jobs', body)[0], 400)
         self.assertEqual(self.workspace.recent(), [])
 
+    def test_offline_examples_use_local_parts_and_accept_no_file_parameter(self):
+        status, examples, _ = self.request('api/examples')
+        self.assertEqual(status, 200)
+        self.assertEqual(examples[0]['design']['assembly'], 'hand')
+        self.assertEqual(examples[0]['design']['parts']['U1']['value'], 'NE555')
+        self.assertEqual(self.request('api/examples', {'path': '/'})[0], 404)
+
     def test_json_editor_round_trip_is_local_and_preserves_user_text(self):
         status, design, _ = self.request('api/starter', {'values': REQUEST['values']})
         self.assertEqual(status, 200)

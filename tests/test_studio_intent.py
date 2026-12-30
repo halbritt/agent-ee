@@ -2,6 +2,7 @@
 
 import copy
 from decimal import Decimal
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -21,6 +22,16 @@ from tests.test_parts_subset import comparison_fixture
 
 
 class StarterTests(unittest.TestCase):
+    def test_offline_copy_preserves_the_circuit_and_checks_without_supplier_choices(self):
+        examples = studio_intent.offline_examples()
+        self.assertEqual(examples[0]["title"], "555 oscillator")
+        local = studio_intent.parse_local(json.dumps(examples[0]["design"]))
+        original = read_json(Path(__file__).resolve().parents[1] / "fixtures/design-examples/555-oscillator.json")
+        self.assertEqual(local.pop("assembly"), "hand")
+        for part in original["parts"].values():
+            del part["lcsc"]
+        self.assertEqual(local, original)
+
     def test_controls_change_the_circuit_and_the_transient_criteria(self):
         defaults = {f["id"]: f["default"] for f in studio_intent.starter()["fields"]}
         self.assertEqual(studio_intent.validate_starter({}), defaults)

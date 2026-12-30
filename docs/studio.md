@@ -76,6 +76,8 @@ Open a finished command-line run with `./studio --open "$HOME/first-filter"`. It
 
 **Design JSON** opens an editable `agent-ee.design/1` statement. Start from the current filter, paste a design or open a saved `design.json`. Supply the connections, witness checks, parts, footprints and physical requirements together. Use `"assembly": "hand"` for this local path. Keep the checks aligned with the circuit you intend to build. The [design format guide](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/design-compile.md) covers supported components and constraints. The compiler currently supports two copper layers and a 1.2 mm nominal board.
 
+For a second offline circuit, choose **Design JSON → Try 555 oscillator**. The editor opens a hand-assembly copy of the bundled eight-part timer without supplier codes. Expand **Connections** to see which pins belong to each net. While the board builds, select a net and follow a pin to its component. The design checks include the timer connections and the distances from the bypass capacitor to the supply and return pins. Frequency, duty cycle and output drive still need bench measurements.
+
 **Prose generation** is off by default. To enable it, install the native Codex CLI, sign in with your ChatGPT subscription, then run
 
 ```sh

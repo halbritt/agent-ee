@@ -4,6 +4,21 @@ from pathlib import Path
 import tempfile
 
 
+def offline_examples() -> list[dict]:
+    """Offer hand-assembly copies of the examples shipped with the Linux app and source."""
+    from .storage import read_json
+
+    src = Path(__file__).resolve().parents[1]
+    timer = src.parent / "fixtures/design-examples/555-oscillator.json"
+    if src.name != "src" or not timer.is_file() or timer.is_symlink():
+        return []
+    design = read_json(timer)
+    design["assembly"] = "hand"
+    for part in design["parts"].values():
+        part.pop("lcsc", None)
+    return [dict(title="555 oscillator", design=design)]
+
+
 def starter() -> dict:
     """Return a fresh description so callers can freely edit the form state."""
     return dict(

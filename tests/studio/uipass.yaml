@@ -38,6 +38,13 @@ surfaces:
         actions:
           - {type: click, selector: '[data-mode="design"]'}
         ready: '#design-info .design-facts'
+      oscillator:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '[data-mode="design"]'}
+          - {type: click, selector: '#design-examples button'}
+          - {type: click, selector: '#design-info details:last-of-type summary'}
+        ready: '#design-info details[open] dl > div:nth-child(6)'
       json-invalid:
         route: /fixture/
         actions:

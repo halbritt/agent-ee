@@ -136,6 +136,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, space.config())
             if route == 'api/workspace':
                 return self._reply(200, space.config(probe=False))
+            if route == 'api/examples':
+                from .studio_intent import offline_examples
+                return self._reply(200, offline_examples())
         elif route == 'api/starter':
             from .studio_intent import starter_design
             body = self._body()

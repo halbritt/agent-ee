@@ -210,6 +210,7 @@ export function showSubmitted(job, fresh) {
 export function designEditor(readStarter, dialog, validityChanged) {
   const field = $('source');
   let raw = '', baseline = '', revision = 0, generated = false;
+  let exampleTitle, starterTitle;
 
   function cursor() {
     const lines = field.value.slice(0, field.selectionStart).split('\n');
@@ -245,6 +246,8 @@ export function designEditor(readStarter, dialog, validityChanged) {
 
   function set(text, fromStarter = false) {
     revision++;
+    if (fromStarter && exampleTitle && $('name').value === exampleTitle) $('name').value = starterTitle;
+    exampleTitle = undefined;
     generated = fromStarter;
     field.value = raw = baseline = text;
     field.scrollTop = field.scrollLeft = 0;
@@ -281,6 +284,22 @@ export function designEditor(readStarter, dialog, validityChanged) {
       action();
     };
     dialog('Replace your edits?', element('p', 'Save a local copy first if you want to keep these changes.'), confirm);
+  }
+
+  function examples(items, title) {
+    starterTitle = title;
+    const buttons = items.map(({title, design}) => {
+      const button = element('button', 'Try ' + title, 'border');
+      button.type = 'button';
+      button.onclick = () => replace(() => {
+        set(JSON.stringify(design, null, 2) + '\n');
+        $('name').value = exampleTitle = title;
+        $('name').dispatchEvent(new Event('input', { bubbles: true }));
+        field.focus();
+      });
+      return button;
+    });
+    $('design-examples').replaceChildren(...buttons);
   }
 
   $('use-starter').onclick = () => replace(load);
@@ -320,7 +339,8 @@ export function designEditor(readStarter, dialog, validityChanged) {
   };
   $('save-design').onclick = () => save(new Blob([raw], { type: 'application/json' }), 'design.json');
   return {
-    set, load, replace,
+    set, load, replace, examples,
+    get exampleTitle() { return exampleTitle; },
     get value() { return raw; },
     invalidateStarter() { if (generated) set(''); },
     submitted(text) { if (text === raw) baseline = raw; },

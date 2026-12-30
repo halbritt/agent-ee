@@ -214,6 +214,8 @@ function configure() {
     return label;
   });
   $('parameters').replaceChildren(...fields);
+  api('examples').then((examples) => source.examples(examples, config.starter.title))
+    .catch(() => message('design-examples', 'Could not read the bundled examples.'));
   reset();
 }
 
@@ -243,6 +245,10 @@ function switchMode(nextMode) {
     const name = $('name');
     if (nextMode === 'prose' && name.value === config.starter.title) name.value = 'Untitled board';
     if (nextMode === 'starter' && ['Untitled board', 'Signal divider'].includes(name.value)) name.value = config.starter.title;
+    if (source.exampleTitle) {
+      if (nextMode === 'starter' && name.value === source.exampleTitle) name.value = config.starter.title;
+      if (nextMode === 'design' && name.value === config.starter.title) name.value = source.exampleTitle;
+    }
   }
   mode = nextMode;
   const prose = mode === 'prose', design = mode === 'design';

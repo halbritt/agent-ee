@@ -92,11 +92,8 @@ class Fixture:
         # other tests' submissions or involve a subscription.
         if key in ("4" * 32, "5" * 32):
             if key.startswith("4"):
-                design = json.loads((ROOT / "fixtures/design-examples/555-oscillator.json").read_text())
-                design["assembly"] = "hand"
-                for part in design["parts"].values():
-                    del part["lcsc"]
-                request = dict(name="555 oscillator", mode="design", design=json.dumps(design))
+                example = studio_intent.offline_examples()[0]
+                request = dict(name=example["title"], mode="design", design=json.dumps(example["design"]))
                 current = "placement-routing"
             else:
                 request = dict(name="Voltage divider", mode="prose",
