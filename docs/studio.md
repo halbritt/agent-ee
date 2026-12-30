@@ -135,7 +135,9 @@ For recognized KiCad through-hole footprints from the [JST XH](https://www.jst-m
 
 ### Before ordering
 
-Load **Bare board** first. Compare the edge cuts, drill alignment and copper layers with the saved KiCad project. Enter the nominal thickness and copper settings on the supplier form. The flat layer and drill files alone do not select them. Check the outline dimensions against `ORDERING.txt` and read `via-treatment.txt` inside `manufacturing.zip` for any via-in-pad requirements. Check which files and process options your supplier expects. Store each build in a separate folder. The project name and KiCad board filename appear on the inspection report and hand assembly guide.
+Load **Bare board** first. Compare the edge cuts, drill alignment and copper layers with the saved KiCad project. Resolve any pin fit warnings before choosing supplier settings. If you need a different board thickness, rebuild and recheck the design. Matching only the supplier form to the connector would leave the saved project and its checks out of date.
+
+For the verified design, enter the nominal thickness and copper settings on the supplier form. The flat layer and drill files alone do not select them. Check the outline dimensions against `ORDERING.txt` and read `via-treatment.txt` inside `manufacturing.zip` for any via-in-pad requirements. Check which files and process options your supplier expects. Store each build in a separate folder. The project name and KiCad board filename appear on the inspection report and hand assembly guide.
 
 Hand-assembly designs refer to models relative to the extracted project. For a supplier project with a `lib3d` folder, launch KiCad with `KICAD10_3DMODEL_DIR` set to that folder’s absolute path to use the same models as the checks and renders.
 

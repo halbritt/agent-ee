@@ -359,6 +359,10 @@ def check_stack(project, data, nominal):
         assert project['output']['ordering'] in note and 'via-treatment.txt' in note
         if project['mode'] == 'design':
             assert 'JST lists 1.6 mm' in note
+            assert 'Resolve the pin fit warnings before ordering.' in note
+            assert 'Select 1.2 mm' not in note
+        else:
+            assert f'Select {nominal:g} mm' in note
     # KiCad exports the board in metres, with Y through the substrate. The copper
     # position bounds include both outside faces, unlike the bare core mesh.
     model = data['board.glb']

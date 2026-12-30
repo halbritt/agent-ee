@@ -530,6 +530,15 @@ class StudioOutputTests(unittest.TestCase):
         for facts in (None, {'layers': 2}, {'layers': 2, 'thickness_mm': None}):
             self.assertIn('Confirm the thickness', studio_outputs._order_settings(facts))
 
+    def test_fit_warnings_take_priority_over_proposing_supplier_settings(self):
+        facts = dict(thickness_mm=1.2, layers=2)
+        self.assertIn('Select 1.2 mm', studio_outputs._order_settings(facts, dict(review=False)))
+        message = studio_outputs._order_settings(facts, dict(review=True))
+        self.assertTrue(message.startswith('Resolve the pin fit warnings before ordering.'))
+        self.assertIn('1.2 mm nominal thickness and 2 copper layers', message)
+        self.assertNotIn('Select', message)
+        self.assertIn('Review pin fit', studio_outputs._order_settings(None, dict(review=True)))
+
     def test_bare_board_needs_every_approved_layer_and_both_drills(self):
         stage, _, _ = self._package()
         fab = stage.directory / 'review/work/assembly/fab'

@@ -122,11 +122,15 @@ def _manufacturing(run, report, stage, scope, files, rows, out):
     return fab, manifest, bom
 
 
-def _order_settings(facts):
+def _order_settings(facts, fit=None):
+    review = fit and fit.get('review')
     if not facts or facts.get('thickness_mm') is None or not facts.get('layers'):
-        return 'Confirm the thickness and layer count in KiCad before choosing supplier settings.'
-    return (f'Select {facts["thickness_mm"]:g} mm nominal thickness and {facts["layers"]} copper layers '
-            'on the supplier form.')
+        prefix = 'Review pin fit first. ' if review else ''
+        return prefix + 'Confirm the thickness and layer count in KiCad before choosing supplier settings.'
+    stack = f'{facts["thickness_mm"]:g} mm nominal thickness and {facts["layers"]} copper layers'
+    if review:
+        return f'Resolve the pin fit warnings before ordering. The saved board uses {stack}.'
+    return f'Select {stack} on the supplier form.'
 
 
 def _manufacturing_archive(fab, manifest, job, board_filename, profiles, scratch, out):
@@ -585,7 +589,7 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
         job['fit'] = fit
         job['warnings'].extend(fit_warnings)
     if accepted:
-        job['ordering'] = _order_settings(facts)
+        job['ordering'] = _order_settings(facts, fit)
         _manufacturing_archive(fab, manifest, job, board_filename, profiles, scratch, out)
     _project(stage.candidate, scope, files, out, scratch, accepted=accepted, fit_warnings=fit_warnings)
     if search := _placement_search(stages):
