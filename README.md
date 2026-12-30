@@ -62,7 +62,7 @@ The build uses Rust and Cargo to install both engines inside this checkout. [kic
 
 **Inspect offline** with `inspection.html`. It embeds the available renders, drawings, measurements and check results in one printable file. Anyone with a browser can read it.
 
-**Open the project** by extracting `kicad-project.zip` and opening the `.kicad_pro` file. **Inspect fabrication** with the Gerber and drill ZIP, BOM and position CSVs inside `manufacturing.zip`. Drafts keep the available findings and withhold manufacturing downloads. Edits in KiCad need fresh checks and exports.
+**Open the project** by extracting `kicad-project.zip` and opening the `.kicad_pro` file. **Inspect fabrication** by loading `bare-board.zip` in a Gerber viewer. Check assembly positions, the BOM and via requirements in `manufacturing.zip`. Drafts keep the available findings and withhold manufacturing downloads. Edits in KiCad need fresh checks and exports.
 
 ## What the checks cover
 

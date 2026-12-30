@@ -389,7 +389,8 @@ class StudioCase(unittest.TestCase):
         (self.root / 'design.json').write_text('{"assembly":"hand"}')
         (self.root / 'build.log').write_text('test internal trace')
         (folder / 'scratch.txt').write_text('not a download')
-        names = ['kicad-project.zip', 'manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv', 'board.glb']
+        names = ['kicad-project.zip', 'manufacturing.zip', 'bare-board.zip', 'gerbers.zip',
+                 'bom.csv', 'cpl.csv', 'board.glb']
         files = []
         for name in names:
             data = (name + ' checked').encode()

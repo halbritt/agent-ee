@@ -71,11 +71,16 @@ function overview(job, output, files, checks) {
     shortcuts.append(link);
   }
   if (unresolved) jump(unresolved + (unresolved === 1 ? ' unresolved requirement' : ' unresolved requirements'), 'inputs');
-  const downloads = files.filter((f) => f.file.toLowerCase().endsWith('.zip') || f.file === 'inspection.html');
+  const hasBareBoard = files.some((file) => file.file === 'bare-board.zip');
+  const downloads = files.filter((f) => f.file === 'inspection.html' ||
+    (f.file.toLowerCase().endsWith('.zip') && !(hasBareBoard && f.file === 'gerbers.zip')));
   if (downloads.length) {
     const actions = element('div', '', 'archives');
     actions.append(...downloads.map((file) => linkTo(file, true)));
     section.append(actions);
+    if (hasBareBoard) {
+      section.append(element('p', 'Preview Bare board in a Gerber viewer. The manufacturing package also includes assembly files and via instructions.'));
+    }
     if (downloads.some((f) => f.file === 'all-files.zip') && job.mode === 'prose') {
       section.append(element('p', 'The All files archive includes your original brief. Share only the files your manufacturer needs.'));
     }
@@ -256,6 +261,9 @@ function fileList(files) {
     if (!group.length) continue;
     const list = element('div', '', 'downloads');
     list.append(element('h2', labels[key] || 'Other files'));
+    if (group.some((item) => item.file === 'bare-board.zip')) {
+      list.append(element('p', 'For the board outline, layers and drills, use bare-board.zip. The drill maps in gerbers.zip can extend past the outline. Read via-treatment.txt in manufacturing.zip before ordering.'));
+    }
     for (const file of group) list.append(linkTo(file));
     $('files').append(list);
   }

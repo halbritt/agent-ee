@@ -114,13 +114,16 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `checks.txt`, `erc.json`, `drc.json` | Check the scope, native findings, model coverage, routing sizes and outstanding bench work. |
 | `schematic.pdf`, PNG views, `board.glb` | Inspect the geometry. If WebGL is unavailable use the static images. |
 | `response.csv` | Drag on the **Signal** chart or use the arrow keys to inspect plotted ngspice samples. The CSV contains the full trace. |
-| `manufacturing.zip` | Collect the fabrication files and manifest for a checked build. |
-| `gerbers.zip` | Inspect the actual copper, mask, silkscreen, outline and drills in a Gerber viewer. |
+| `bare-board.zip` | Open this flat archive in a bare-board preview. It has the checked Gerber layers and two Excellon drill files, one for plated holes and one for unplated holes. |
+| `manufacturing.zip` | Keep the full manufacturing package for review. It includes the individual layers, drills, maps, the original plot archive, BOM, positions, via instructions and manifest. |
+| `gerbers.zip` | Use the original plot archive when you also want the reference drill drawings. The legends in `*-drl_map.gbr` may extend past the board outline. The hole coordinates come from the `.drl` files. |
 | `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |
 | `all-files.zip` | Save the individual downloads together. Keep this archive private and share only the manufacturing files your supplier asks for. |
 | `assembly.html` | Choose **Parts → Hand assembly guide**. Open the downloaded file offline or print it. Both maps look from the front, even for bottom parts. The cross marks the footprint origin. In the detail view, squares mark pads numbered 1. Check polarity against the part data. |
 
 ### Before ordering
+
+Load **Bare board** first. Compare the edge cuts, drill alignment and copper layers with the saved KiCad project. Confirm the outline dimensions and nominal thickness shown in Studio. Read `via-treatment.txt` inside `manufacturing.zip` for any via-in-pad requirements. Check which files and process options your supplier expects. Store each build in a separate folder. The project name and KiCad board filename appear on the inspection report and hand assembly guide.
 
 Hand-assembly designs refer to models relative to the extracted project. For a supplier project with a `lib3d` folder, launch KiCad with `KICAD10_3DMODEL_DIR` set to that folder’s absolute path to use the same models as the checks and renders.
 

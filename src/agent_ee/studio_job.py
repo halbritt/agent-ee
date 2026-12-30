@@ -140,7 +140,7 @@ def _artifacts(root, run, accepted, intent=None, *, progress=None, display_name=
         item['sha256'] = digest(path)
     needed = {'kicad-project.zip'}
     if accepted:
-        needed.update(('manufacturing.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv'))
+        needed.update(('manufacturing.zip', 'bare-board.zip', 'gerbers.zip', 'bom.csv', 'cpl.csv'))
     if not needed <= files.keys() or not set(output['views'].values()) <= files.keys():
         raise ValueError('A required project, fabrication or preview file is missing.')
     if accepted:

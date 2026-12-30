@@ -102,6 +102,14 @@ def verify_files(page, project):
     with zipfile.ZipFile(io.BytesIO(data['manufacturing.zip'])) as package:
         for name in ('bom.csv', 'cpl.csv', 'gerbers.zip'):
             assert package.read(name) == data[name], name
+        if 'bare-board.zip' in data:
+            layers = [name for name in package.namelist() if name.startswith('gerbers/')]
+            drills = [name for name in package.namelist() if name.startswith('drill/') and name.endswith('.drl')]
+            assert len(layers) == 9 and len(drills) == 2
+            with zipfile.ZipFile(io.BytesIO(data['bare-board.zip'])) as bare:
+                assert sorted(bare.namelist()) == sorted(Path(name).name for name in layers + drills)
+                for name in layers + drills:
+                    assert bare.read(Path(name).name) == package.read(name), name
     if 'all-files.zip' in data:
         with zipfile.ZipFile(io.BytesIO(data['all-files.zip'])) as all_files:
             assert set(all_files.namelist()) == set(data) - {'all-files.zip'}
@@ -371,11 +379,14 @@ def exercise(app, output, existing, oscillator):
         data = inspect(page, project, output)
         if not existing:
             assert 'all-files.zip' in data
+            assert 'bare-board.zip' in data
+            assert project['name'] in data['checks.txt'].decode()
             for key in ('commit', 'kicad_route'):
                 assert release[key] in data['versions.txt'].decode(), key
             for binary, checksum in release['engines'].items():
                 assert checksum in data['versions.txt'].decode(), binary
             page.locator('[data-tab="summary"]').click()
+            assert download(page, page.locator('#summary a[download="bare-board.zip"]')) == data['bare-board.zip']
             assert download(page, page.locator('#summary a[download="inspection.html"]')) == data['inspection.html']
             check_inspection(browser, output, data['inspection.html'], transient=not timer)
             page.locator('[data-tab="parts"]').click()

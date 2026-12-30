@@ -429,8 +429,14 @@ class StudioOutputTests(unittest.TestCase):
                                      '"R1,R2",R0603,2,100k,,,\n')
         (fab / 'cpl.csv').write_text('checked placement file')
         (fab / 'drill/test.drl').write_text('checked drill file')
+        (fab / 'drill/nonplated.drl').write_text('checked NPTH')
+        (fab / 'drill/test-drl_map.gbr').write_text('reference drawing')
+        (fab / 'gerbers').mkdir()
+        (fab / 'gerbers/board.gtl').write_text('checked copper')
+        (fab / 'gerbers/board.gm1').write_text('checked outline')
         (fab / 'gerbers.zip').write_bytes(b'checked gerber file')
-        write_json(fab / 'manifest.json', dict(files=input_inventory(fab)))
+        write_json(fab / 'manifest.json', dict(files=input_inventory(fab),
+                   drill=dict(pth='test.drl', npth='nonplated.drl'), enabled_fab_layers=['F.Cu', 'Edge.Cuts']))
         files = input_inventory(self.candidate)
         artifacts = dict(board_path=SCOPE['board'], board_sha256=files[SCOPE['board']])
         write_json(stage.directory / 'accepted-package.json', dict(artifacts=artifacts, native_files=files))
@@ -449,9 +455,25 @@ class StudioOutputTests(unittest.TestCase):
                                     manufacturer='', part_number='', supplier_code='')])
         with zipfile.ZipFile(self.out / 'manufacturing.zip') as archive:
             self.assertIn('drill/test.drl', archive.namelist())
+            self.assertIn('drill/test-drl_map.gbr', archive.namelist())
             for path in ('gerbers.zip', 'bom.csv', 'cpl.csv'):
                 self.assertEqual(archive.read(path), (self.out / path).read_bytes())
+            with zipfile.ZipFile(self.out / 'bare-board.zip') as bare:
+                members = ['gerbers/board.gtl', 'gerbers/board.gm1', 'drill/test.drl', 'drill/nonplated.drl']
+                self.assertCountEqual(bare.namelist(), [Path(name).name for name in members])
+                for name in members:
+                    self.assertEqual(bare.read(Path(name).name), archive.read(name))
         self.assertEqual((self.out / 'cpl.csv').read_text(), 'checked placement file')
+
+    def test_bare_board_needs_every_approved_layer_and_both_drills(self):
+        stage, _, _ = self._package()
+        fab = stage.directory / 'review/work/assembly/fab'
+        for name in ('drill/nonplated.drl', 'gerbers/board.gtl'):
+            manifest = read_json(fab / 'manifest.json')
+            del manifest['files'][name]
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Bare-board'):
+                studio_outputs._bare_board(fab, manifest, self.out)
+            self.assertFalse((self.out / 'bare-board.zip').exists())
 
     def test_passing_package_shows_pending_supplier_placement_action_and_each_side(self):
         stage, _, rows = self._package()

@@ -74,6 +74,20 @@ def _project(candidate, scope, files, out, scratch, *, accepted):
     _archive(out / 'kicad-project.zip', candidate, selected, include=[(note.name, note)])
 
 
+def _bare_board(fab, manifest, out):
+    """Flat preview of the checked layers and Excellon only. Drill drawings
+    can include legends outside the board, so keep them in the full package."""
+    files = manifest['files']
+    layers = sorted(name for name in files if name.startswith('gerbers/'))
+    drills = ['drill/' + manifest['drill'][role] for role in ('pth', 'npth')]
+    members = [(Path(name).name, retained_path(fab, name)) for name in layers + drills]
+    if (not layers or len(layers) != len(manifest['enabled_fab_layers'])
+            or any(name not in files or not name.endswith('.drl') for name in drills)
+            or len({name for name, _ in members}) != len(members)):
+        raise ValueError('Bare-board export needs distinct layer plots and both Excellon files')
+    fab_export.write_zip(out / 'bare-board.zip', members)
+
+
 def _manufacturing(run, report, stage, scope, files, rows, out):
     """Use the package stage and its final, possibly rotation-corrected CPL only."""
     summary = report.get('qualification', {})
@@ -96,6 +110,7 @@ def _manufacturing(run, report, stage, scope, files, rows, out):
         raise ValueError('Fabrication files do not match the checked KiCad project')
     manifest = read_json(fab / 'manifest.json')
     _archive(out / 'manufacturing.zip', fab, [*manifest['files'], 'manifest.json'])
+    _bare_board(fab, manifest, out)
     for name in fab_package.REQUIRED_FILES:
         shutil.copyfile(fab / name, out / name)
     with (out / 'bom.csv').open(encoding='utf-8', newline='') as stream:
@@ -323,8 +338,12 @@ def _summary(rows, facts, accepted, *, profiles=None, hand=False):
         if state == 'fail':
             names.extend(row['summary'] for row in selected if row.get('summary') and
                          (row['execution'] != 'ok' or row['outcome'] == 'defect'))
-        if hand and accepted and 'fab_package' in kinds:
-            names.append(_HAND_POSITIONS)
+        if accepted and 'fab_package' in kinds:
+            names.append('Preview bare-board.zip for layers and drills. Check the outline, thickness and '
+                         'drill alignment. Read via-treatment.txt in manufacturing.zip before ordering. '
+                         'The extra drill maps in gerbers.zip are reference drawings.')
+            if hand:
+                names.append(_HAND_POSITIONS)
         check(label, state, ' · '.join(dict.fromkeys(names)))
 
     # A corrected CPL can pass the file checks while every placement still needs
@@ -534,8 +553,9 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
         (out / 'inspection.html').write_text(inspection, encoding='utf-8')
         include('inspection.html', 'Inspection report', 'inspection')
     if accepted:
+        include('bare-board.zip', 'Bare board', 'fabrication')
         include('manufacturing.zip', 'Manufacturing package', 'fabrication')
-        include('gerbers.zip', 'Gerbers and drills', 'fabrication')
+        include('gerbers.zip', 'Gerbers, drills and maps', 'fabrication')
         include('bom.csv', 'Bill of materials', 'fabrication')
         include('cpl.csv', 'Component positions', 'fabrication')
         if (out / 'assembly.html').is_file():
