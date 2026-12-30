@@ -50,6 +50,9 @@ class PowerBuildTests(unittest.TestCase):
         self.assertFalse(any(c['kind'] == 'active_spice' for c in pool.values()))
         self.assertEqual(pool['assembly']['params']['max_age_hours'], 24)
         self.assertEqual(pool['engineering-geometry'], old['engineering-geometry'])
+        replay = pool['adp-power-retained-model']['params']['tool']
+        self.assertEqual(replay['argv'][0], '/usr/bin/python3')
+        self.assertEqual(replay['sha256'], sha256(Path(replay['argv'][0]).read_bytes()).hexdigest())
         removal = next(r for r in source_map['requirements'] if r['id'] == 'ACQ-ELEC-3')['spans'][1]
         self.assertEqual((removal['byte_start'], removal['byte_end']), (1822, 1929))
         self.assertEqual([c['id'] for c in removal['mapping']['checks']], ['adp-power-retained-model'])

@@ -14,7 +14,7 @@ from .. import (build_workflow, cpl_rotation, jlc_stock_capture, parts_manifest,
                spec_record, typed_overlay)
 from ..catalog import strict_json
 from ..footprint_library import _members
-from ..storage import identity, json_bytes
+from ..storage import digest, identity, json_bytes
 
 DATA = acquisition_reverse_blocking.DATA
 REFERENCE = acquisition_reverse_blocking.REFERENCE
@@ -232,11 +232,14 @@ def _requirements(files, context):
         'source_power_on_removal': dict(max=0, unit='W')}
     for row in limits.values():
         row['condition'] = condition
+    # This replay is a new measurement. The retained geometry check may
+    # have been prepared under a different Python installation.
+    interpreter = '/usr/bin/python3'
     replay = dict(id='adp-power-retained-model', kind='measurements', stage='verification', params=dict(
         adapter=ANALYSIS + 'power_adapter.py', parameters={}, limits=limits, timeout_s=60,
-        tool=dict(argv=['/usr/bin/python3', '/candidate/' + ANALYSIS + 'power_replay.py',
+        tool=dict(argv=[interpreter, '/candidate/' + ANALYSIS + 'power_replay.py',
                         '/candidate', '/work/model-measurements.json'],
-            sha256=pool['engineering-geometry']['params']['tool']['sha256'], domain='electrical',
+            sha256=digest(interpreter), domain='electrical',
             inputs=['circuit.json', 'parts.json'] + sorted(p for p in files if p.startswith(ANALYSIS)))))
     pool[replay['id']] = replay
     briefs = {}

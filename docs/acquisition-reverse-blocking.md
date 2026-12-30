@@ -207,6 +207,11 @@ captured sources without launching a native CAD tool or network request. Input
 hash drift and an existing or overlapping output directory raise `ValueError`;
 failed preparation output remains available for diagnosis.
 
+Preparation records the SHA-256 of the local `/usr/bin/python3` for the new
+power replay. The measurement runner checks that executable before and after
+replay. Prepare a new bundle if Python changes. The retained geometry check
+keeps its original executable digest.
+
 The extra inputs include UTF-8 text from all 25 pages of the selected ADP7104
 Rev. I data sheet and all five pages of the B0520LW Rev. 18-2 data sheet under
 `power-reference/manufacturer-text/`. Their capture manifest binds the original
