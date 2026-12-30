@@ -24,10 +24,18 @@ def router_revision():
     return record['commit']
 
 
+def router_environment():
+    env = placement.environment(ROOT)
+    # Cargo includes the workspace wrapper's name in crate metadata. Keep
+    # machine-specific directory names out of it, even on a clean rebuild.
+    env['PATH'] = str(ROOT / 'scripts') + os.pathsep + env.get('PATH', os.defpath)
+    env['RUSTC_WORKSPACE_WRAPPER'] = 'router-rustc.sh'
+    return env
+
+
 def build_router(cache, offline=False):
     revision = router_revision()
-    env = placement.environment(ROOT)
-    env['RUSTC_WORKSPACE_WRAPPER'] = str(ROOT / 'scripts/router-rustc.sh')
+    env = router_environment()
     tools = placement.toolchain(env)
     print(f"Building kicad-route {revision} with {tools['cargo']}", flush=True)
 

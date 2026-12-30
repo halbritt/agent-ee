@@ -1,5 +1,6 @@
 """The Linux download must survive relocation and exclude local scratch and old captures."""
 import json
+import shutil
 from pathlib import Path
 import sys
 import tarfile
@@ -13,6 +14,12 @@ with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_router_wrapper_identity_does_not_depend_on_checkout_location(self):
+        env = release.build_native.router_environment()
+        wrapper = env['RUSTC_WORKSPACE_WRAPPER']
+        self.assertEqual(wrapper, 'router-rustc.sh')
+        self.assertEqual(shutil.which(wrapper, path=env['PATH']), str(ROOT / 'scripts' / wrapper))
+
     def test_local_paths_in_engine_binaries_block_a_public_archive(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         with patch.object(release, 'ROOT', root):
