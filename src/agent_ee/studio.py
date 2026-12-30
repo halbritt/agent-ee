@@ -78,6 +78,7 @@ def _sandbox_tools():
     probe = '''
 import importlib, json, shutil
 tools = {name: shutil.which(name) for name in ('ngspice', 'kicad-cli', 'pdftoppm')}
+tools['router_cli'] = shutil.which('kicad-cli', path='/usr/bin:/bin')
 for module in ('numpy', 'scipy', 'pcbnew'):
     try:
         lib = importlib.import_module(module)
@@ -157,6 +158,12 @@ def toolchain(*, full_revision=False):
             inside = sandbox.get(name)
             if not inside or Path(inside).resolve() != Path(check['path']).resolve():
                 ok, error = False, 'The sandbox must find the same executable as your terminal.'
+            elif name == 'kicad-cli':
+                router = sandbox.get('router_cli')
+                if not router or Path(router).resolve() != Path(inside).resolve():
+                    ok = False
+                    error = (f'The router finds {router or "no kicad-cli"} on /usr/bin:/bin. '
+                             f'The sandbox finds {inside}. Use the same system KiCad for both.')
         if name == 'pcbnew' and sandbox and version != sandbox.get('pcbnew'):
             ok, error = False, sandbox.get('pcbnew_error', 'KiCad Python versions differ inside the sandbox.')
         add(name, ok, version, f'{hint} {error}'.strip())

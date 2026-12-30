@@ -491,3 +491,15 @@ class ToolchainTests(unittest.TestCase):
         self.assertNotIn('numpy', missing)
         self.assertNotIn('ngspice', missing)
         self.assertIn('missing solver', next(row['detail'] for row in rows if row['name'] == 'scipy'))
+        local = '/usr/local/bin/kicad-cli'
+        host['kicad-cli']['path'] = sandbox['kicad-cli'] = local
+        with patch.object(cli, 'tool_report', return_value=dict(prerequisites=host)), \
+                patch.object(studio, '_sandbox_tools', return_value=sandbox):
+            for router in (None, '/other/kicad-cli', local):
+                sandbox['router_cli'] = router
+                rows, missing = studio.toolchain()
+                self.assertEqual('kicad-cli' in missing, router != local)
+                if router != local:
+                    detail = next(r['detail'] for r in rows if r['name'] == 'kicad-cli')
+                    self.assertIn('router finds', detail)
+                    self.assertIn(local, detail)

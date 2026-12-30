@@ -72,6 +72,8 @@ Use **Edit as new board** on a result to return to its original inputs. For a co
 
 Open a finished command-line run with `./studio --open "$HOME/first-filter"`. It appears in **Builds** for the current session. You can edit a copy without modifying the original. The `downloads/` directory contains the same project, previews and reports as Studio. Keep the enclosing directory for the design inputs, intermediate stages and logs. Builds opened through the browser live under `$XDG_DATA_HOME/agent-ee/studio` (normally `~/.local/share/agent-ee/studio`). Use `./studio --workspace DIR` to choose another location. Studio runs one build per workspace at a time.
 
+The router resolves `kicad-cli` on `/usr/bin:/bin`. If Toolchain reports two different KiCad executables, check for an older local installation ahead of the system package on your search path.
+
 ## Change the circuit
 
 **Design JSON** opens an editable `agent-ee.design/1` statement. Start from the current filter, paste a design or open a saved `design.json`. Supply the connections, witness checks, parts, footprints and physical requirements together. Use `"assembly": "hand"` for this local path. Keep the checks aligned with the circuit you intend to build. The [design format guide](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/design-compile.md) covers supported components and constraints. The compiler currently supports two copper layers and a 1.2 mm nominal board.
