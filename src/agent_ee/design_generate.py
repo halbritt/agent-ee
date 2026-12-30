@@ -320,15 +320,24 @@ def trace_problems(response, statement, requirements):
     return problems
 
 
-_LAYERS = re.compile(
-    r'\b(?P<count>\d{1,2}|single|one|two|three|four|five|six|eight|ten|twelve)'
-    r'[\s-]+(?:copper[\s-]+)?layers?\b', re.I)
+_LAYER_COUNT = r'\d{1,2}|single|one|two|three|four|five|six|eight|ten|twelve'
+_LAYER_UNIT = r'[\s-]+(?:copper[\s-]+)?layers?\b'
+_LAYERS = re.compile(rf'\b(?P<count>{_LAYER_COUNT}){_LAYER_UNIT}', re.I)
 _LAYER_WORDS = dict(single=1, one=1, two=2, three=3, four=4, five=5, six=6, eight=8, ten=10, twelve=12)
-_THICKNESS = re.compile(
-    r'\b(?:board|pcb)\s+thickness(?:\s+(?:of|must be|is))?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*mm\b', re.I)
-_OUTLINE = re.compile(
-    r'\b(?:board|pcb)(?:\s+(?:outline|size|dimensions))?(?:\s+(?:of|must be|is))?\s*[:=]?\s*'
-    r'(\d+(?:\.\d+)?)\s*(?:mm\s*)?[x×]\s*(\d+(?:\.\d+)?)\s*mm\b', re.I)
+_MM = r'(\d+(?:\.\d+)?)\s*-?\s*mm\b'
+_SIZE = r'(\d+(?:\.\d+)?)\s*(?:mm\s*)?(?:[x×]|by)\s*' + _MM
+_BOARD = r'(?:board|pcb)\b'
+_BOARD_NOUN = rf'(?:(?:{_LAYER_COUNT}){_LAYER_UNIT}\s+)?{_BOARD}'
+_SPEC = r'(?:\s+(?:of|must be|is|should be))?\s*[:=]?\s*'
+_THICKNESS = (
+    re.compile(rf'\b{_BOARD}\s+thickness{_SPEC}{_MM}', re.I),
+    re.compile(rf'\b{_BOARD}{_SPEC}{_MM}[\s-]+thick\b', re.I),
+    re.compile(rf'\b{_MM}[\s-]+(?:thick\s+{_BOARD_NOUN}|{_BOARD}\s+thickness\b)', re.I),
+)
+_OUTLINE = (
+    re.compile(rf'\b{_BOARD}(?:\s+(?:outline|size|dimensions))?{_SPEC}{_SIZE}', re.I),
+    re.compile(rf'\b{_SIZE}\s+{_BOARD_NOUN}', re.I),
+)
 _HAND = re.compile(
     r'\b(?:hand[-\s]+(?:assembly|assemble[ds]?|solder(?:ed|ing)?)|'
     r'(?:assembl(?:e[d]?|y)|solder(?:ed|ing)?)\s+by\s+hand)\b', re.I)
@@ -361,6 +370,21 @@ def _assembly_conflict(text, statement):
     return None
 
 
+def _fixed_dimensions(patterns, text):
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            # Bounds need a range check, not an equality comparison. A
+            # mechanical drawing or component dimension is not a board spec.
+            if re.search(r'(?:[<>≤≥~]=?|\b(?:at (?:most|least)|up to|under|over|within|'
+                         r'max(?:imum)?|min(?:imum)?|less than|more than|larger than|smaller than))'
+                         r'\s*(?:a\s+)?$', text[:match.start()], re.I):
+                continue
+            if re.match(r'\s+(?:or (?:smaller|larger|less|more)|max(?:imum)?|min(?:imum)?)\b',
+                        text[match.end():], re.I):
+                continue
+            yield match
+
+
 def _board_conflicts(text, board):
     """Compare explicit layer counts and fixed metric board specifications.
 
@@ -372,10 +396,10 @@ def _board_conflicts(text, board):
         count = _LAYER_WORDS[word] if word in _LAYER_WORDS else int(word)
         if count != board['copper_layers']:
             yield f'Check “{match[0]}” against the design with {board["copper_layers"]} copper layers.'
-    for match in _THICKNESS.finditer(text):
+    for match in _fixed_dimensions(_THICKNESS, text):
         if float(match[1]) != board['thickness_mm']:
             yield f'Check “{match[0]}” against the {board["thickness_mm"]:g} mm board thickness.'
-    for match in _OUTLINE.finditer(text):
+    for match in _fixed_dimensions(_OUTLINE, text):
         actual = board['width_mm'], board['height_mm']
         if (float(match[1]), float(match[2])) != actual:
             yield f'Check “{match[0]}” against the {actual[0]:g} × {actual[1]:g} mm outline.'

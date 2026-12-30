@@ -297,6 +297,21 @@ class GenerateTests(ScriptedLoop):
         text = f"Board size {board['width_mm']} × {board['height_mm']} mm with two layers."
         self.assertEqual(list(loop._board_conflicts(text, board)), [])
 
+    def test_dimensions_before_board_cannot_be_hidden_by_a_trace_to_intent(self):
+        board = dict(self.statement['board'], width_mm=50, height_mm=40, thickness_mm=1.2)
+        statement = dict(self.statement, board=board, assembly='hand')
+        for text in ('Use a 30 × 18 mm two-layer board for hand assembly.',
+                     'Build a 35mm x 18mm PCB', 'A 27.5 by 11 mm 2 copper layer PCB',
+                     'Use a 1.6 mm thick PCB', 'The board must be 0.8-mm thick',
+                     'Use a 1.6 mm board thickness'):
+            response = dict(trace=[dict(quote=text, field='intent')], untraced=[], agent_selected=[])
+            coverage = loop.brief_coverage(text, statement, response)
+            self.assertEqual(len(coverage['requirements'][0]['unresolved']), 1, text)
+        for text in ('Use a 50 × 40 mm two-layer board for hand assembly.', 'PCB is 1.2 mm thick',
+                     'Use a 14 × 10 mm package on the board', 'Fit inside a 60 × 50 mm enclosure',
+                     'Use at most a 60 × 50 mm board', 'A 1.6 mm thick spacer on the PCB'):
+            self.assertEqual(list(loop._board_conflicts(text, board)), [], text)
+
     def test_tracing_assembly_to_intent_cannot_hide_a_missing_manufacturing_requirement(self):
         for item, mode in [('Require JLCPCB assembly and LCSC part numbers', 'hand'),
                            ('Include LCSC codes', 'hand'), ('Assembly by JLCPCB', 'hand'),
