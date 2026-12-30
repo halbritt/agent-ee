@@ -314,6 +314,17 @@ class ProbeContractTests(unittest.TestCase):
         bad = copy.deepcopy(self.parts)
         bad['parts'][1]['probe']['symbol'] = {k: self.intent['libraries'][0][k] for k in ('path', 'sha256')}
         bad['parts'][1]['lib_id'] = 'Owned:R'
+        with self.assertRaisesRegex(ValueError, 'CAD identity differs from logical part: uart-pogo'):
+            qualify_manifest(bad, self.root)
+
+        # A matching CAD assignment must still fail the probe symbol check.
+        source = bad['cad']['assignments']
+        path = self.root / source['path']
+        assignments = read_json(path)
+        probe, = (item for item in assignments['components'] if item['reference'] == 'uart-pogo')
+        probe['lib_id'] = 'Owned:R'
+        write_json(path, assignments)
+        source['sha256'] = digest(path)
         with self.assertRaisesRegex(ValueError, 'in_bom|pin identity'):
             qualify_manifest(bad, self.root)
 
