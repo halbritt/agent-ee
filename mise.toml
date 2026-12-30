@@ -42,7 +42,7 @@ exec mise run host:exec -- env AGENT_EE_REQUIRE_TOOLCHAIN=1 PYTHONPATH=src:tests
 ' sh'''
 
 [tasks."test:affected"]
-description = "Run the tests a committed change needs: the lane planner's modules (touched tests, tests of what depends on the change, tree scanners) against a base ref, default origin/main"
+description = "Run affected unit modules and tree scanners against a base ref (default origin/main), plus integration when tests/e2e changes"
 run = '''sh -eu -c '
 base="${1:-origin/main}"
 plan=$(/usr/bin/python3 scripts/lane_gate_planner.py --change-base "$base" --format json)
@@ -53,9 +53,18 @@ if plan[\"mode\"] == \"full\":
     sys.exit(\"error: this change selects the whole suite (\" + plan[\"reasons\"][0] + \"); that is the nightly run, see docs/nightly-full-suite.md. Name focused modules with test:strict.\")
 print(\" \".join(plan[\"modules\"]))
 ")
-count=$(printf "%s\n" $modules | grep -c . || true)
-echo "test:affected: $count module(s) against $base: $modules" >&2
-exec mise run test:strict -- $modules
+integration=$(printf "%s" "$plan" | /usr/bin/python3 -c "
+import json, sys
+print(int(json.load(sys.stdin)[\"integration_required\"]))
+")
+if [ "$integration" = 1 ]; then
+  mise run test:integration
+fi
+if [ -n "$modules" ]; then
+  count=$(printf "%s\n" $modules | grep -c . || true)
+  echo "test:affected: $count module(s) against $base: $modules" >&2
+  exec mise run test:strict -- $modules
+fi
 ' sh'''
 
 [tasks."test:strict"]

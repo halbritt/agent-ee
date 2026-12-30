@@ -246,12 +246,15 @@ def plan_lane_gate(
                        {_norm_rel_posix(root, f) for f in structural_paths})
 
     touched_test_modules = set()
+    integration_required = any(Path(f).parts[:2] == ('tests', 'e2e') for f in norm_changed)
     changed_src_modules = set()
 
     for f in norm_changed:
         p = Path(f)
         parts = p.parts
-        if len(parts) >= 2 and parts[0] == 'tests' and parts[-1].startswith('test_') and parts[-1].endswith('.py'):
+        # strict_suite discovers only tests/test_*.py. Nested pytest tiers
+        # and the old side of a rename aren't importable as unit modules.
+        if p.parent == Path('tests') and p.match('test_*.py') and (root / p).is_file():
             touched_test_modules.add(p.stem)
         mod = path_to_src_module(p)
         if mod:
@@ -279,6 +282,8 @@ def plan_lane_gate(
         all_modules = sorted(path.stem for path in (root / 'tests').glob('test_*.py'))
 
     reasons = []
+    if integration_required:
+        reasons.append('tests/e2e changed: run test:integration')
     for f in sorted(norm_changed):
         reasons.append(f'{f}: changed file')
     for t in sorted(reverse_dependent_test_modules):
@@ -292,7 +297,7 @@ def plan_lane_gate(
         reasons.append(f'{f}: execution image changed; full suite required')
 
     # Check native requirement
-    native_required = bool(changed_src_modules or image_changes)
+    native_required = bool(changed_src_modules or image_changes or integration_required)
     if not native_required:
         for mod_name in all_modules:
             test_path = root / 'tests' / f'{mod_name}.py'
@@ -308,6 +313,7 @@ def plan_lane_gate(
         'qualifying': False,
         'mode': 'full' if image_changes else 'affected-lane-gate',
         'native_required': native_required,
+        'integration_required': integration_required,
         'inputs': {
             'change_base': change_base,
             'head': head,

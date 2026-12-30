@@ -76,6 +76,26 @@ class LaneGatePlannerTests(unittest.TestCase):
         for scanner in lane_gate_planner.CORE_SCANNERS:
             self.assertIn(scanner, modules)
         self.assertEqual(plan['analysis']['touched_test_modules'], ['test_fab_consistency'])
+        self.assertFalse(plan['integration_required'])
+
+    def test_end_to_end_files_run_in_their_own_tier(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'tests/e2e').mkdir(parents=True)
+            (root / 'tests/test_unit.py').touch()
+            (root / 'tests/e2e/test_native.py').touch()
+            plan = lane_gate_planner.plan_lane_gate(root, [
+                'tests/e2e/test_native.py', 'tests/test_unit.py', 'tests/test_removed.py',
+            ])
+            self.assertEqual(plan['modules'], ['test_unit'])
+            self.assertTrue(plan['integration_required'])
+            self.assertTrue(plan['native_required'])
+            self.assertTrue(any('test:integration' in r for r in plan['reasons']))
+            for path in ('tests/e2e/conftest.py', 'tests/e2e/test_removed.py'):
+                with self.subTest(path=path):
+                    standalone = lane_gate_planner.plan_lane_gate(root, [path])
+                    self.assertTrue(standalone['integration_required'])
+                    self.assertEqual(standalone['modules'], [])
 
     def test_multi_hop_transitive_dependents(self):
         """Local return seed changes propagate transitively to test_local_return_seed and guards."""

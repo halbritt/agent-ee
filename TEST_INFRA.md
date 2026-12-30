@@ -35,6 +35,12 @@ directory. Those screenshots include synthetic states such as missing tools and
 an interrupted build. They cannot verify an installation or qualify a board.
 
 ## Unified Test Runner
+
+After committing, `mise run test:affected` selects unit modules against
+`origin/main` and runs the integration tier when files under `tests/e2e/`
+change. This includes shared fixtures and removed tests. Only top-level
+test modules that still exist go to `test:strict`.
+
 The test suite can be run via its mise task, pytest or the provided runner script:
 
 ```bash
