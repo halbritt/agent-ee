@@ -101,10 +101,27 @@ class BackendAliasTest(unittest.TestCase):
 
 
 class PinnedBackendNamesTest(unittest.TestCase):
-    """agent-ee's name tables agree with the pin's own backend_names module (KICADROUTE-82)."""
+    """Follow both names through the installed router's actual entry point."""
 
     def test_tables_match_the_pins_parser_and_storage_key(self):
         checkout = require_kicad_route()
+        if attempt.bundled_router(checkout):
+            # The native distribution ships a Rust subcommand and bridge.
+            # Only the full Python checkout has a state manifest and parser.
+            layout = {'work': '/w', 'candidate': '/c', 'checkout': checkout}
+            commands = []
+            for name in ('builtin', 'krt'):
+                request = attempt.parse_request(REQUEST + ['--backend', name])
+                self.assertTrue(attempt.is_native_request(request, checkout))
+                args = attempt.tool_argv(request, layout)
+                self.assertEqual(args[:2], [str(attempt.resolve_kicad_route_engine(checkout)), 'route-native'])
+                self.assertEqual(args[args.index('--native-bridge') + 1],
+                                 str(checkout / 'tools' / 'rust_engine_kicad.py'))
+                self.assertNotIn('--backend', args)
+                commands.append(args)
+            self.assertEqual(commands[0], commands[1])
+            self.assertFalse(attempt.is_native_request({'backend': 'freerouting'}, checkout))
+            return
         script = ('import contextlib, io, json, sys; sys.path.insert(0, sys.argv[1] + "/src"); '
                   'from kicad_route import backend_names as b; err = io.StringIO()\n'
                   'with contextlib.redirect_stderr(err):\n'
