@@ -20,7 +20,7 @@ from agent_ee.executor import execute  # noqa: E402
 from agent_ee.footprint_capture import CaptureError, capture_footprints, verify_capture  # noqa: E402
 from agent_ee.footprint_library import check_assignments, load_document  # noqa: E402
 from agent_ee.storage import json_bytes  # noqa: E402
-from toolchain import fome_mc_store, require_toolchain  # noqa: E402
+from toolchain import fome_mc_store, recorded_kicad_version, require_toolchain  # noqa: E402
 
 CAPTURE = ROOT / 'fixtures/fome-mc/ampseal/capture'
 REQUEST = ROOT / 'fixtures/fome-mc/ampseal/request.json'
@@ -74,6 +74,7 @@ class CapturedFootprintTests(unittest.TestCase):
                          ('fome-mc', request['commit'], request['members'][0]))
         self.assertEqual(source['blob'], '2f09e3a5c9bd66421dee3223cb12596307f8181a')
         self.assertEqual(record['kicad_version'], '10.0.8')
+        self.assertEqual(request['kicad_version'], record['kicad_version'])
         self.assertEqual(record['conversion']['second_conversion'], 'byte-identical')
         # Without an object store the bytes still verify, but the source is not credited.
         self.assertEqual(verify_capture(CAPTURE)['status'], 'unverified')
@@ -114,8 +115,11 @@ class CapturedFootprintTests(unittest.TestCase):
     def test_fresh_capture_reproduces_the_committed_one_except_new_uuids(self):
         require_toolchain(tools=('kicad-cli',))
         repository = fome_mc()
+        version = recorded_kicad_version()
+        request = dict(load_document(REQUEST), kicad_version=version)
         with tempfile.TemporaryDirectory() as tmp:
-            report = capture_footprints(load_document(REQUEST), repository, Path(tmp) / 'capture')
+            report = capture_footprints(request, repository, Path(tmp) / 'capture')
+            self.assertEqual(load_document(Path(tmp) / 'capture/capture.json')['kicad_version'], version)
             self.assertEqual(report['footprints'], ['ampseal:ampseal-23'])
             fresh = (Path(tmp) / 'capture' / MEMBER).read_bytes()
             committed = (CAPTURE / MEMBER).read_bytes()
@@ -139,7 +143,8 @@ class OfflineGitCaptureTests(unittest.TestCase):
         git(self.repo, 'commit', '-q', '-m', 'owned legacy footprint')
         self.commit = git(self.repo, 'rev-parse', 'HEAD')
         self.request = dict(schema='agent-ee.footprint-capture-request/1', library='owned', repository='owned-repo',
-                            commit=self.commit, kicad_version='10.0.8', members=['lib.pretty/owned-pair.kicad_mod'])
+                            commit=self.commit, kicad_version=load_document(REQUEST)['kicad_version'],
+                            members=['lib.pretty/owned-pair.kicad_mod'])
         self.count = 0
 
     def capture(self, **changes):
@@ -149,10 +154,12 @@ class OfflineGitCaptureTests(unittest.TestCase):
     def test_committed_blob_is_converted_and_dirty_edits_never_enter(self):
         require_toolchain(tools=('kicad-cli',))
         (self.repo / 'lib.pretty/owned-pair.kicad_mod').write_bytes(LEGACY.replace(b'(at 1 0)', b'(at 9 0)'))
-        report = self.capture()
+        version = recorded_kicad_version()
+        report = self.capture(kicad_version=version)
         self.assertEqual(report['footprints'], ['owned:owned-pair'])
         out = self.root / 'out1'
         record = load_document(out / 'capture.json')
+        self.assertEqual(record['kicad_version'], version)
         self.assertEqual(record['members'][0]['source']['sha256'], hashlib.sha256(LEGACY).hexdigest())
         converted = (out / 'owned.pretty/owned-pair.kicad_mod').read_bytes()
         self.assertTrue(converted.startswith(b'(footprint "owned-pair"'))

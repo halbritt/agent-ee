@@ -114,9 +114,10 @@ to reproduce them. The committed receipt in `derived/receipts/generation/`
 records the executor argv (including `--unshare-net`), exit, tool versions, the
 SHA-256 of the generator and of every control file read (`sources.json`), the
 removed track/via and zone UUIDs and moves (`edits.json`) and every generated
-file's SHA-256 (`fixture-hashes.json`). `tests/test_rc_derived.py` regenerates
-every byte. When the installed KiCad is not the recorded release, the test
-fails and says how to re-derive and record the fixtures.
+file's SHA-256 (`fixture-hashes.json`). `tests/test_rc_derived.py` checks the
+historical tool versions separately. Each new run must record the installed
+KiCad and pcbnew versions and reproduce every source hash, edit and output
+byte. A difference in the generated files still fails the test.
 Scopes, requirements and expectations were authored before any
 check ran on these boards. See
 [stage fixture qualification](../../docs/rc-stage-fixtures.md#control-derived-variants).
