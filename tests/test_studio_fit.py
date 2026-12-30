@@ -27,12 +27,12 @@ def _geometry():
 
 class Model:
     """Indexed side walls of boxes in mm, serialized as interleaved glTF in metres."""
-    def __init__(self):
+    def __init__(self, copper=(0, 2)):
         self.data = bytearray()
         self.doc = dict(asset={'version': '2.0'}, scene=0, scenes=[dict(nodes=[0])],
                         nodes=[dict(children=[])], meshes=[], accessors=[], bufferViews=[])
         self.box('board_PCB', 20, 26, 10, 6, (.05, 1.95))
-        self.box('board_copper', 20, 26, 10, 6, (0, 2))
+        self.box('board_copper', 20, 26, 10, 6, copper)
 
     def _accessor(self, data, kind, count, code, **extra):
         index = len(self.doc['accessors'])
@@ -94,6 +94,51 @@ class PinFitTests(unittest.TestCase):
         # At the top plane x half-width is .6. The upper .7 is above the board.
         self.assertAlmostEqual(second['gap_mm'], .55 - math.hypot(.6, .4), places=5)
         self.assertAlmostEqual(third['gap_mm'], 0, places=5)
+
+    def test_single_routed_face_uses_both_copper_faces_for_lead_clearance(self):
+        for copper in ((1.95, 2), (0, .05)):
+            with self.subTest(copper=copper):
+                self.geometry['stackup_mm'] = [.05, 1.9, .05]
+                self.model = Model(copper)
+                self.model.box('board_pad', 12, 27, 1, 1, (-.005, 2.005))
+                ref = self.model.part()
+                self.model.box(parent=ref, top=.7)
+                self.model.box(parent=ref, x=2, ys=(.05, 3))
+                result = self.analyze(_row(), _row(number='2', at=(14, 27)))
+                self.assertEqual(result['checked'], 1, result)
+                self.assertAlmostEqual(result['rows'][0]['gap_mm'], .55 - math.hypot(.6, .4), places=5)
+                self.assertEqual(result['rows'][1]['state'], 'unknown')
+
+    def test_single_routed_face_requires_matching_stackup_copper_and_pads(self):
+        for stack, copper, pads in (
+            (None, (1.95, 2), (-.005, 2.005)),
+            ([.05, 1.9, .05], (1.95, 2), None),
+            ([.05, 1.9, .05], (1.95, 2), (.01, 2.005)),
+            ([.05, 1.9, .05], (1.95, 2), (-.005, 2.06)),
+            ([.04, 1.9, .06], (1.95, 2), (-.005, 2.005)),
+            ([.05, 1.8, .05], (0, .05), (-.005, 2.005)),
+            ([.05, 1.9, .05], (0, .03), (-.005, 2.005)),
+        ):
+            with self.subTest(stack=stack, copper=copper, pads=pads):
+                self.model = Model(copper)
+                self.geometry['stackup_mm'] = stack
+                if pads:
+                    self.model.box('board_pad', 12, 27, 1, 1, pads)
+                self.model.box(parent=self.model.part())
+                result = self.analyze(_row())
+                self.assertEqual(result['checked'], 0, result)
+                self.assertTrue(result['reason'])
+
+    def test_saved_front_and_back_foil_are_read_separately(self):
+        data = b'''(kicad_pcb (general (thickness 1.6))
+            (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+            (setup (stackup
+                (layer "F.Cu" (type "copper") (thickness 0.07))
+                (layer "dielectric 1" (type "core") (thickness 1.495))
+                (layer "B.Cu" (type "copper") (thickness 0.035)))))'''
+        self.assertEqual(studio_probe._two_layer_stackup(data), [.07, 1.495, .035])
+        self.assertIsNone(studio_probe._two_layer_stackup(data.replace(b'(thickness 0.035)', b'')))
+        self.assertIsNone(studio_probe._two_layer_stackup(data.replace(b'"B.Cu"', b'"In1.Cu"')))
 
     def test_parent_rotation_child_matrix_back_side_and_scale(self):
         half = math.sqrt(.5)

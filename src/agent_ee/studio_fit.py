@@ -153,7 +153,7 @@ class _Scene:
                     parts[ref].append((mesh, transform))
                 else:
                     layer = mesh.get('name', '').rsplit('_', 1)[-1]
-                    if layer in ('PCB', 'copper'):
+                    if layer in ('PCB', 'copper', 'pad'):
                         board[layer].append((mesh, transform))
             children = node.get('children', [])
             if len(stack) + len(children) + len(seen) > len(self.doc['nodes']):
@@ -207,12 +207,29 @@ def _slab(scene, board, geometry):
     thickness = geometry['thickness_mm']
     # Guard against float32 export rounding, not a physical allowance.
     eps = max(1e-6, 8 * np.finfo('float32').eps * max(abs(p).max(), abs(q).max()))
+    low, high = a[1], b[1]
+    if low >= q[1] - eps or high <= p[1] + eps:
+        # KiCad exports exposed pads separately. When every track and fill is
+        # on one side, the copper mesh alone only spans that side's foil.
+        front, core, back = _vector(geometry.get('stackup_mm'), 3)
+        low, high = p[1] - back, q[1] + front
+        front_only = abs(a[1] - q[1]) <= eps and abs(b[1] - high) <= eps
+        back_only = abs(a[1] - low) <= eps and abs(b[1] - p[1]) <= eps
+        if (min(front, core, back) <= eps or abs(q[1] - p[1] - core) > eps or
+                not (front_only or back_only)):
+            raise ValueError('The core and visible copper do not match the saved stackup.')
+        # Pad finishes protrude slightly beyond both copper faces. Verify
+        # that span independently, but clip leads at the actual copper.
+        start, end = scene.bounds(board['pad'])
+        bottom, top = low - start[1], end[1] - high
+        if min(bottom, top) < -eps or abs(bottom - top) > eps:
+            raise ValueError('Pad geometry does not span both copper faces.')
     if not (np.allclose(p[[0, 2]], xy, atol=eps, rtol=0) and
             np.allclose(q[[0, 2]], xy + size, atol=eps, rtol=0) and
-            a[1] - eps <= p[1] < q[1] <= b[1] + eps and
-            thickness > 2 * eps and abs((b[1] - a[1]) - thickness) <= eps):
+            low - eps <= p[1] < q[1] <= high + eps and
+            thickness > 2 * eps and abs((high - low) - thickness) <= eps):
         raise ValueError('The GLB does not match the board outline or thickness.')
-    return a[1], b[1], eps
+    return low, high, eps
 
 
 def _clipped(face, low, high):

@@ -133,6 +133,8 @@ The comparison uses the exported KiCad assembly and round plated through-holes. 
 
 For recognized KiCad through-hole footprints from the [JST XH](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf), [VH](https://www.jst-mfg.com/product/pdf/eng/eVH.pdf) and [PH](https://www.jst-mfg.com/product/pdf/eng/ePH.pdf) families, Studio also compares nominal board thickness with the family data sheet. A single listed thickness uses the project’s ±10% screening band. A published range is compared directly. This is a reminder based on the footprint. Confirm the exact component and use the design’s `thickness_fit` declaration for specific part limits.
 
+If all traces and pours are on one side, KiCad can export copper on just that face and show the plated pads separately. Studio uses the two saved copper thicknesses to locate both faces. The core, visible copper and pads must agree with the saved stackup or the pin clearance stays unknown.
+
 **Oscillator example.** The timer declares a 1.2 mm board. JST lists 1.6 mm for XH headers, and the library models have bent leads. Review the board thickness and pin geometry before considering fabrication. Changing the thickness does not resolve a lead overlap by itself. The [XH drawing](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf#page=2) treats the hole dimensions as reference values.
 
 ### Before ordering

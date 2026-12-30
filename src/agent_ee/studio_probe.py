@@ -19,6 +19,22 @@ def _thickness_mm(board, path):
     return native / NM if native > 0 and native == stored else None
 
 
+def _two_layer_stackup(data):
+    """Return the saved front copper, dielectric and back copper thicknesses."""
+    from .envelope_check import saved_structure
+
+    try:
+        saved = saved_structure(data)
+        front, core, back = saved['stackup']['layers']
+        if ([layer['name'] for layer in saved['layers']['copper']] == ['F.Cu', 'B.Cu'] and
+                front['name'] == 'F.Cu' and back['name'] == 'B.Cu' and
+                [layer['kind'] for layer in (front, core, back)] == ['copper', 'dielectric', 'copper']):
+            return [float(layer['thickness_mm']) for layer in (front, core, back)]
+    except (KeyError, ValueError, TypeError, IndexError, ArithmeticError):
+        pass
+    return None
+
+
 def _pos(point):
     return [point.x / NM, point.y / NM]
 
@@ -236,6 +252,8 @@ def inspect(path, groups):
         result['pin_geometry'] = dict(origin_mm=[box.GetX() / NM, box.GetY() / NM],
                                       size_mm=[result['width_mm'], result['height_mm']],
                                       thickness_mm=result['thickness_mm'], other=other)
+        if result['layers'] == 2 and result['pin_fit']['rows']:
+            result['pin_geometry']['stackup_mm'] = _two_layer_stackup(path.read_bytes())
     except (ValueError, RuntimeError, TypeError, AttributeError, ArithmeticError):
         result['pin_fit'] = dict(total=0, checked=0, rows=[], reason='Native plated hole inventory unavailable.')
     try:
