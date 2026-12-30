@@ -122,6 +122,57 @@ class PropertyDefaultsTest(unittest.TestCase):
                 self.assertEqual(report['status'], 'allowed', report['violations'])
                 self.assertEqual(pa.write_scope(after, before)['status'], 'allowed')
 
+    def test_recorded_release_distinguishes_automatic_width_from_fixed_width(self):
+        before = self.board(self.FIELD)
+        for turn in (0, 90, 180, 270):
+            field = self.FIELD.replace('(at 0 0 0)', f'(at 0 0 {turn})')
+            for token, legacy, modern in (
+                    ('0.15', 'allowed', 'refused'), ('0', 'refused', 'allowed'),
+                    ('0.0', 'refused', 'allowed'), ('0.000001', 'refused', 'refused'),
+                    ('0 extra', 'refused', 'refused'), ('0) (thickness 0', 'refused', 'refused')):
+                after = self.board(field.replace('(size 1.27 1.27)', f'(size 1.27 1.27) (thickness {token})'), turn)
+                for version, expected in (('10.0.8', legacy), ('10.0.9', modern), ('10.0.10', modern),
+                                          ('10.0.9-rc1', 'refused')):
+                    for start, end in ((before, after), (after, before)):
+                        with self.subTest(turn=turn, token=token, version=version, reverse=start is after):
+                            scope = pa.write_scope(start, end, kicad_version=version)
+                            self.assertEqual(scope['status'], expected, scope['violations'])
+
+    def test_replay_uses_source_board_and_helper_versions(self):
+        before = self.board(self.FIELD)
+        after = self.board(self.FIELD.replace('(size 1.27 1.27)', '(size 1.27 1.27) (thickness 0.15)'))
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            source, design = run / 'inputs', run / 'design'
+            for path, contents in ((source / BOARD, before), (design / BOARD, after),
+                                   (run / 'run' / pa.OUTPUT, after)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(contents)
+            start, end = digest(source / BOARD), digest(design / BOARD)
+            write_json(run / pa.RESULT, {'status': 'placed', 'authority': 'disposable-unsealed-proposal',
+                                        'source_sha256': start, 'board_sha256': end})
+            drc = {'kind': 'drc', 'details': {'board_sha256': start, 'kicad_version': '10.0.9'}}
+            write_json(run / 'result.json', {'checks': [drc]})
+            self.assertEqual(pa.proposal_scope(source, design, BOARD, [])['status'], 'refused')
+            for version, expected in (('10.0.8', 'allowed'), ('10.0.9', 'refused')):
+                write_json(run / 'result.json', {'checks': [drc,
+                    {'details': {'board_sha256': end, 'pcbnew_version': '10.0.8'}},
+                    {'details': {'board_sha256': start, 'pcbnew_version': version}}]})
+                receipt = {'status': 'completed', 'inputs': {BOARD: start}, 'outputs': {BOARD: end},
+                           'changed': [BOARD], 'tool': {'reported_version': {'value': version}}}
+                self.assertEqual(pa.proposal_scope(source, design, BOARD, [])['status'], expected)
+                if expected == 'allowed':
+                    self.assertEqual(pa.qualify_receipt(run, receipt, BOARD, [])['scope']['status'], expected)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'outside placement scope'):
+                        pa.qualify_receipt(run, receipt, BOARD, [])
+            probe = (run / 'run' / pa.OUTPUT).with_name('placement-probe.json')
+            write_json(probe, {'board_sha256': start, 'pcbnew_version': '10.0.8'})
+            with self.assertRaisesRegex(ValueError, 'outside placement scope'):
+                pa.qualify_receipt(run, receipt, BOARD, [])
+            write_json(probe, {'board_sha256': end, 'pcbnew_version': '10.0.8'})
+            self.assertEqual(pa.qualify_receipt(run, receipt, BOARD, [])['scope']['status'], 'allowed')
+
     def test_resave_tolerance_preserves_every_other_property_token(self):
         explicit = self.FIELD.replace('(size 1.27 1.27)', '(size 1.27 1.27) (thickness 0.15)')
         changes = {
@@ -161,6 +212,8 @@ class PropertyDefaultsTest(unittest.TestCase):
         for source, target in ((before, after), (after, before)):
             report = pa.write_scope(source, target)
             self.assertEqual(report['status'], 'allowed', report['violations'])
+            self.assertEqual(pa.write_scope(source, target, kicad_version='10.0.8')['status'], 'allowed')
+            self.assertEqual(pa.write_scope(source, target, kicad_version='10.0.9')['status'], 'refused')
         changes = {
             'name': ('"JLCPCB_Assembly"', '"other"'),
             'value': ('"not_assembled"', '"assembled"'),
@@ -1233,7 +1286,9 @@ class NativeSideFlipTest(unittest.TestCase):
     def test_actual_pcbnew_flips_of_owned_footprints_both_ways_from_every_quarter_turn(self):
         self.flips(self.board, ('C1', 'R1'), [self.fixed])
 
-    def test_native_flip_save_materializes_custom_font_default_without_changing_scope(self):
+    def test_native_flip_save_preserves_custom_font_width_for_recorded_release(self):
+        import pcbnew as k
+        from agent_ee.kicad_install import release
         from agent_ee.scaffold import sexpr
         from agent_ee.schematic_emit import parse_quoted
         field = parse_quoted(PropertyDefaultsTest.FIELD.replace('(uuid "c1")',
@@ -1248,16 +1303,28 @@ class NativeSideFlipTest(unittest.TestCase):
         after = self.edited('custom-field-flip', flip)
         target = next(f for f in pa.children(pa._board(after), 'footprint') if pa._reference(f) == 'R1')
         saved = next(p for p in pa.children(target, 'property') if p[1] == 'JLCPCB_Assembly')
-        self.assertEqual(pa.children(pa.children(saved, 'effects')[0], 'font')[0],
-                         ['font', ['size', '1.27', '1.27'], ['thickness', '0.15']])
+        version = k.Version()
+        font = ['font', ['size', '1.27', '1.27']]
+        if release(version) < (10, 0, 9):
+            font.append(['thickness', '0.15'])
+        self.assertEqual(pa.children(pa.children(saved, 'effects')[0], 'font'), [font])
         self.assertEqual(saved[2], 'not_assembled')
         for start, end in ((before, after), (after, before)):
-            report = pa.write_scope(start, end, [self.fixed])
+            report = pa.write_scope(start, end, [self.fixed], kicad_version=version)
             self.assertEqual(report['status'], 'allowed', report['violations'])
             self.assertEqual(len(report['transforms']), 1)
             self.assertTrue(report['transforms'][0]['flipped'])
         self.assertEqual(self.board.read_bytes(), before)
-        self.assertEqual(pa.write_scope(before, after)['after_sha256'], hashlib.sha256(after).hexdigest())
+        self.assertEqual(pa.write_scope(before, after, kicad_version=version)['after_sha256'],
+                         hashlib.sha256(after).hexdigest())
+        if release(version) >= (10, 0, 9):
+            field_font = pa.children(pa.children(field, 'effects')[0], 'font')[0]
+            for stroke, expected in (('0.0', 'allowed'), ('0.15', 'refused')):
+                field_font.append(['thickness', stroke])
+                modified = sexpr(source)
+                field_font.pop()
+                for start, end in ((modified, after), (after, modified)):
+                    self.assertEqual(pa.write_scope(start, end, kicad_version=version)['status'], expected)
 
     def test_actual_pcbnew_flips_of_rc_library_smd_and_tht_footprints(self):
         source = self.root / 'rc.kicad_pcb'

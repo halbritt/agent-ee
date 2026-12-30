@@ -1065,7 +1065,8 @@ def place_candidate(source, netlist, destination, request):
                 from .placement_adapter import write_scope
                 protected = ([p['uuid'] for p in plan['placements'] if p['fixed']]
                              if targeted else ())
-                scope = write_scope(source.read_bytes(), output.read_bytes(), protected)
+                scope = write_scope(source.read_bytes(), output.read_bytes(), protected,
+                                    kicad_version=facts['pcbnew_version'])
                 write_json(scratch / 'placement-write-scope.json', scope)
                 if scope['status'] != 'allowed':
                     raise ValueError(f"native saved placement exceeded write scope: {scope['violations']}")

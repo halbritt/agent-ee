@@ -504,25 +504,28 @@ correctly transformed token, so no token is named there.
 
 ### Property font resave default (AGENTEE-147)
 
-For translations, quarter turns and qualified side flips (AGENTEE-313), an omitted
-property-font thickness compares equal to exactly `(thickness 0.15)`, the default
-added by KiCad 10.0.7 on resave,
-except on the built-in `Reference`, `Value`, `Datasheet` and `Description` fields.
-Those load an omitted thickness as zero, a resave never adds it, and they retain
-exact comparison (agent-452 review of AGENTEE-147).
-The reserved `Footprint` property is not retained as a PCB text field by the
-native loader and also retains exact comparison.
 Forward annotation creates hidden fields such as `JLCPCB_Assembly` and
-`datasheet_obligation` without that token. Their first placement save can therefore
-change the representation of the same field without changing its meaning.
+`datasheet_obligation` without a font thickness. The meaning of this omission
+depends on the KiCad release when the custom field has an `effects` block.
 
-The comparison uses the shared parsed tree and strips only that explicit default
-on both sides, along one unambiguous property `effects`/`font` path. It does not
-round-trip either board through pcbnew: that would introduce native save side
-effects and normalize unrelated board content. The source bytes, board digests,
-scope schemas and transform identities remain unchanged. Side flips use the same
-normalizer before comparing the exact reflected text; layer, position, angle and
-justification must still follow the qualified reflection.
+- KiCad 10.0.0 through 10.0.8 can insert `(thickness 0.15)` on save.
+  The comparison accepts that exact default.
+- [KiCad 10.0.9 fixed automatic thickness on load](https://github.com/KiCad/kicad-source-mirror/commit/fde53f223b14cbf834fc0b30f1389bb53a35dd1f).
+  For 10.0.9 and later 10.0.x releases, zero and omission both mean automatic.
+  Switching to or from a fixed width, including 0.15 mm, is a change.
+
+The native placer uses its pcbnew version. Replay uses the placement check
+for the source board and the helper's saved board probe for its output. When
+these are absent, it uses the corresponding DRC or KiCad CLI version. A board file alone
+records only the major and minor numbers. Comparisons with no recorded version
+retain the earlier rule for compatibility. Unrecognized version strings get
+no default.
+
+The comparison strips the equivalent token on a single, unambiguous custom
+property `effects`/`font` path. It leaves the saved bytes intact. Translations,
+quarter turns, declared silkscreen moves and qualified flips all use this rule.
+`Reference`, `Value`, `Datasheet`, `Description` and the reserved `Footprint`
+property keep exact thickness checks.
 
 Property name, value, visibility, UUID, font size and all other content must
 still match. Layer and local position must follow the declared transform exactly.
@@ -530,7 +533,7 @@ Changing a nondefault thickness or adding a duplicate font/effects or thickness
 node, new property or other child is refused. Defaults on `fp_text`, pads and
 graphics are outside this tolerance.
 
-`NativeSideFlipTest.test_native_flip_save_materializes_custom_font_default_without_changing_scope`
+`NativeSideFlipTest.test_native_flip_save_preserves_custom_font_width_for_recorded_release`
 qualifies native flip/save of an original custom field. Mutation controls refuse
 changes to values, visibility, layers, positions, sizes and justification beyond
 the reflection.
@@ -539,7 +542,7 @@ the reflection.
 turn and refuses edits to the protected fields above. The native
 `SchematicTurnTest.test_forward_annotated_rc_property_resave_qualifies_native_placement`
 in `tests/test_rung1_qualified.py` generates and forward-annotates R1, C1 and J1,
-runs the real receipted placer, checks the native thickness insertion and proves
+runs the real receipted placer, checks the saved and reloaded field widths and proves
 qualification and adoption of the exact output while preserving the source.
 
 ### Side flips

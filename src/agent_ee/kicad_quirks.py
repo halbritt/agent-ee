@@ -69,6 +69,20 @@ class VariantError(ValueError):
     pass
 
 
+def omitted_property_thickness(version):
+    """Equivalent thickness token for a custom PCB field with effects, if known.
+
+    KiCad 10.0.9 preserves automatic stroke width (zero) on load and omits it
+    on save (upstream fde53f223b14). Unversioned comparisons retain the old rule.
+    """
+    if version is None:
+        return '0.15'
+    match = RELEASE_RE.fullmatch(version) if isinstance(version, str) else None
+    if not match or match.groups()[:2] != ('10', '0'):
+        return None
+    return '0.15' if int(match[3]) < 9 else '0'
+
+
 def erc_coordinate_regime(version):
     """Coordinate regime for one `kicad-cli version` output line."""
     record = {'version': version, 'regime': 'withheld', 'scale': None}

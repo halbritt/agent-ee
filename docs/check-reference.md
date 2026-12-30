@@ -1301,9 +1301,10 @@ it does not establish silkscreen or copper clearance. The
 [rung-1 policy](rung1-qualified.md#placement-policy) preserves a 1.5 mm courtyard
 inset and checks native placement DRC to cover J1's reference text too.
 The [placement adapter's property resave rule](placement-adapter.md#property-font-resave-default-agentee-147)
-admits KiCad's omitted 0.15 mm property-font thickness default during transform
-comparison, including qualified side flips (AGENTEE-313); it does not grade placement
-or relax field value, layer, visibility, size or justification checks.
+uses the recorded KiCad version when comparing custom fields after transforms,
+including qualified side flips (AGENTEE-313). In KiCad 10.0.9 and later 10.0.x
+releases an omitted thickness means automatic. The check rejects changes to a
+fixed 0.15 mm stroke and still checks value, layer, visibility, size and justification.
 Its [numeric token rule](placement-adapter.md#numeric-token-spellings-agentee-372)
 (AGENTEE-372) compares numbers at identified argument slots of supported
 footprint-child grammar positions, per graphic kind, as exact decimals, so a resave of `29.0` as `29` is no change while `29.001`

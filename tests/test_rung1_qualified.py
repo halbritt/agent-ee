@@ -511,6 +511,7 @@ class SchematicTurnTest(unittest.TestCase):
         import pcbnew as k
         import shutil
         from agent_ee import placement_adapter as pa
+        from agent_ee.kicad_install import release
         from agent_ee.storage import digest
 
         base = Path(self.tmp.name) / 'placement-turn'
@@ -531,29 +532,30 @@ class SchematicTurnTest(unittest.TestCase):
 
         old = properties(before)
         native_before = native_thicknesses()
-        normalized = set()
+        legacy = release(k.Version()) < (10, 0, 9)
+        custom = set()
         for key, field in old.items():
             font = pa.children(pa.children(field, 'effects')[0], 'font')[0]
             if not pa.children(font, 'thickness'):
                 if key[1] in ('Datasheet', 'Description'):
                     self.assertEqual(native_before[key], 0)
                 else:
-                    self.assertEqual(native_before[key], 150000)
+                    self.assertEqual(native_before[key], 150000 if legacy else 0)
                     self.assertEqual(pa.children(field, 'hide'), [['hide', 'yes']])
-                    normalized.add(key)
-        self.assertEqual(normalized, {('J1', 'JLCPCB_Assembly'), ('R1', 'LCSC'), ('C1', 'LCSC'),
-                                      *((r, 'datasheet_obligation') for r in ('C1', 'J1', 'R1'))})
+                    custom.add(key)
+        self.assertEqual(custom, {('J1', 'JLCPCB_Assembly'), ('R1', 'LCSC'), ('C1', 'LCSC'),
+                                  *((r, 'datasheet_obligation') for r in ('C1', 'J1', 'R1'))})
 
         summary, ok = q.rehearse_placement(base, design, self.review, self.scope)
         self.assertTrue(ok, summary)
         self.assertEqual((summary['status'], summary['exit_code']), ('completed', 0))
-        scope = pa.write_scope(before, board.read_bytes())
+        scope = pa.write_scope(before, board.read_bytes(), kicad_version=k.Version())
         self.assertEqual(scope['status'], 'allowed', scope['violations'])
         self.assertEqual({t['reference'] for t in scope['transforms']}, {'C1', 'J1', 'R1'})
         new = properties(board.read_bytes())
-        for key in normalized:
+        for key in custom:
             font = pa.children(pa.children(new[key], 'effects')[0], 'font')[0]
-            self.assertEqual(pa.children(font, 'thickness'), [['thickness', '0.15']])
+            self.assertEqual(pa.children(font, 'thickness'), [['thickness', '0.15']] if legacy else [])
         self.assertEqual(native_thicknesses(), native_before)
         # Adoption binds the real helper output, and never rewrites the source candidate.
         receipt = Path(summary['receipt']).parent

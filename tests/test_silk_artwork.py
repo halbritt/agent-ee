@@ -855,3 +855,8 @@ class SilkScopeTest(unittest.TestCase):
         before = before.replace('  (path "/r1")', declaration + '  (path "/r1")')
         after = before.replace('(at 0 2 0)', '(at 1 3 0)')
         self.assertEqual(write_scope(before.encode(), after.encode())['status'], 'allowed')
+        moved = field.replace('(at 0 2 0)', '(at 1 3 0)')
+        fixed = after.replace(moved, moved.replace('(size 1 1)', '(size 1 1) (thickness 0.15)'))
+        for start, end in ((before, fixed), (fixed, before)):
+            self.assertEqual(write_scope(start.encode(), end.encode(), kicad_version='10.0.8')['status'], 'allowed')
+            self.assertEqual(write_scope(start.encode(), end.encode(), kicad_version='10.0.9')['status'], 'refused')

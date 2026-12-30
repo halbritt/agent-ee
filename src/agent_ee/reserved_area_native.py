@@ -110,7 +110,8 @@ class NativeAlternatives:
         if _pad_inventory(saved_board) != pads:
             raise ValueError('native reserve pose changed pad geometry')
         protected = [p['uuid'] for p in placements if p['fixed']]
-        scope = write_scope(self.board_bytes, output.read_bytes(), protected)
+        scope = write_scope(self.board_bytes, output.read_bytes(), protected,
+                            kicad_version=self.facts['pcbnew_version'])
         write_json(output.parent / 'placement-write-scope.json', scope)
         if scope['status'] != 'allowed':
             # The scope report stays in the retained witness; the summary binds it by digest.
