@@ -3,21 +3,24 @@ import { $, element, save } from './dom.js';
 const limit = 128 * 1024;
 const entries = (value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : [];
 
-// This is a reading aid for the original JSON. Only the compiler can validate
-// the complete design. Never submit a re-serialized version of an edited file.
-export function designSummary(design) {
-  const board = design?.board;
-  const parts = entries(design?.parts), nets = entries(design?.nets);
+function designFacts(board, partCount, netCount) {
   const size = Number.isFinite(board?.width_mm) && Number.isFinite(board?.height_mm)
     ? board.width_mm + ' × ' + board.height_mm + ' mm' : '—';
   const facts = element('dl', '', 'design-facts');
   const layers = Number.isFinite(board?.copper_layers) ? board.copper_layers : '—';
-  for (const [label, value] of [['Board size', size], ['Layers', layers], ['Parts', parts.length], ['Nets', nets.length]]) {
+  for (const [label, value] of [['Board size', size], ['Layers', layers], ['Parts', partCount], ['Nets', netCount]]) {
     const row = document.createElement('div');
     row.append(element('dt', label), element('dd', value));
     facts.append(row);
   }
-  const sections = [facts];
+  return facts;
+}
+
+// This is a reading aid for the original JSON. Only the compiler can validate
+// the complete design. Never submit a re-serialized version of an edited file.
+export function designSummary(design) {
+  const parts = entries(design?.parts), nets = entries(design?.nets);
+  const sections = [designFacts(design?.board, parts.length, nets.length)];
   for (const [heading, items] of [['Components', parts], ['Connections', nets]]) {
     if (!items.length) continue;
     const details = element('details', '', 'design-list');
@@ -37,6 +40,171 @@ export function designSummary(design) {
     sections.push(details);
   }
   return sections;
+}
+
+// Index only declarations in the original input. A pin is never inferred from
+// the footprint, and explicit no-connects belong solely to the component.
+export function declaredConnections(design) {
+  const parts = new Map(), nets = new Map();
+  for (const [name, part] of entries(design?.parts)) {
+    parts.set(name, { name, value: part?.value, footprint: part?.footprint, pins: [] });
+  }
+  function addPins(net, terminals) {
+    if (!Array.isArray(terminals)) return;
+    for (const terminal of terminals) {
+      if (typeof terminal !== 'string') continue;
+      const ref = terminal.split('.', 1)[0];
+      const pin = { terminal, ref, net, value: parts.get(ref)?.value };
+      parts.get(ref)?.pins.push(pin);
+      nets.get(net)?.pins.push(pin);
+    }
+  }
+  for (const [name, terminals] of entries(design?.nets)) {
+    nets.set(name, { name, pins: [] });
+    addPins(name, terminals);
+  }
+  addPins(null, design?.no_connects);
+  const order = new Intl.Collator('en', { numeric: true });
+  for (const part of parts.values()) part.pins.sort((a, b) => order.compare(a.terminal, b.terminal));
+  return { parts, nets };
+}
+
+export function matchingConnections(items, search) {
+  const term = search.trim().toLowerCase();
+  if (!term) return [...items.values()];
+  const match = (text) => typeof text === 'string' && text.toLowerCase().includes(term);
+  // A pin such as U1.1 must take precedence over a substring hit on U1.10.
+  const exact = [], related = [];
+  for (const item of items.values()) {
+    if (item.name.toLowerCase() === term || item.pins.some((pin) => pin.terminal.toLowerCase() === term)) {
+      exact.push(item);
+    } else if (match(item.name) || match(item.value)
+      || item.pins.some((pin) => match(pin.terminal) || match(pin.net) || match(pin.value))) {
+      related.push(item);
+    }
+  }
+  return exact.concat(related);
+}
+
+function explore(design) {
+  const index = declaredConnections(design);
+  $('declared-facts').replaceChildren(designFacts(design.board, index.parts.size, index.nets.size));
+  const modes = $('declared-modes'), search = $('declared-search');
+  const options = $('declared-options'), detail = $('declared-detail');
+  let kind = 'nets', selected;
+
+  function select(button, item) {
+    if (selected) {
+      selected.setAttribute('aria-pressed', 'false');
+      selected.tabIndex = -1;
+    }
+    selected = button;
+    selected.tabIndex = 0;
+    selected.setAttribute('aria-pressed', 'true');
+    const net = kind === 'nets';
+    const title = (net ? 'Net ' : 'Component ') + item.name;
+    const count = item.pins.length + (item.pins.length === 1 ? ' pin' : ' pins');
+    const heading = element('div', '', 'declared-heading');
+    heading.append(element('h3', title), element('span', count));
+    $('declared-current').textContent = title + ', ' + count;
+    detail.setAttribute('aria-label', title);
+    detail.replaceChildren(heading);
+    if (!net) detail.append(element('p', [item.value, item.footprint].filter(Boolean).join(' · ')));
+    const pins = element('ol', '', net ? 'declared-net' : 'declared-part');
+    for (const pin of item.pins) {
+      const target = net ? pin.ref : pin.net;
+      const next = net ? 'parts' : 'nets';
+      const link = index[next].has(target);
+      const row = element('li', '');
+      const node = element(link ? 'button' : 'span', '');
+      const label = net ? pin.value || pin.ref : pin.net ?? 'No connect';
+      node.append(element('strong', pin.terminal), element('span', label));
+      if (link) {
+        node.dataset[net ? 'part' : 'net'] = target;
+        node.onclick = () => browse(next, target);
+      }
+      row.append(node);
+      pins.append(row);
+    }
+    detail.append(pins);
+    detail.scrollTop = 0;
+  }
+
+  function filter(preferred) {
+    const items = matchingConnections(index[kind], search.value);
+    options.replaceChildren();
+    selected = null;
+    if (!items.length) {
+      $('declared-current').textContent = 'No matches';
+      detail.setAttribute('aria-label', 'Selected connections');
+      detail.replaceChildren(element('p', 'No matches. Try another net, component or pin.'));
+      return;
+    }
+    for (const item of items) {
+      const button = element('button', '');
+      button.tabIndex = -1;
+      button.dataset[kind === 'nets' ? 'net' : 'part'] = item.name;
+      button.setAttribute('aria-pressed', 'false');
+      const info = kind === 'nets' ? item.pins.length + ' pins' : item.value;
+      button.append(element('strong', item.name), element('span', info || ''));
+      button.onclick = () => select(button, item);
+      options.append(button);
+      if (item.name === preferred || (preferred == null && item === items[0])) select(button, item);
+    }
+    // A link can land far down a list or beyond a phone's horizontal strip.
+    // Reveal it only in response to an explicit click or keypress.
+    if (preferred != null) {
+      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      detail.focus({ preventScroll: true });
+    } else options.scrollLeft = options.scrollTop = 0;
+  }
+
+  function browse(next, preferred) {
+    kind = next;
+    for (const button of modes.children) button.setAttribute('aria-pressed', String(button.dataset.kind === kind));
+    search.value = '';
+    filter(preferred);
+  }
+
+  // Tab skips the rest of the list, even on large designs.
+  options.onkeydown = (event) => {
+    if (!selected || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = {
+      ArrowDown: selected.nextElementSibling, ArrowRight: selected.nextElementSibling,
+      ArrowUp: selected.previousElementSibling, ArrowLeft: selected.previousElementSibling,
+      Home: options.firstElementChild, End: options.lastElementChild,
+    }[event.key];
+    if (!target) return;
+    event.preventDefault();
+    target.click();
+    target.focus();
+  };
+  for (const button of modes.children) button.onclick = () => browse(button.dataset.kind);
+  search.oninput = () => filter();
+  browse('nets');
+}
+
+// Input is immutable during a build. Only the current stage changes on a poll.
+export function showSubmitted(job, fresh) {
+  const stage = job.stages.find((item) => item.state === 'running');
+  $('submitted-stage').textContent = job.state === 'cancelling' ? 'Cancelling…'
+    : stage?.label || job.message || 'Queued';
+  if (!fresh) return;
+  const prose = job.mode === 'prose';
+  $('submitted-source').textContent = prose ? 'Submitted brief' : 'Submitted JSON';
+  let design;
+  if (!prose) {
+    try { design = JSON.parse(job.design); } catch { /* Preserve progress for an unreadable input. */ }
+  }
+  $('declared').hidden = !design;
+  $('submitted-text').hidden = !!design;
+  if (design) return explore(design);
+  $('submitted-title').textContent = prose ? 'Board requirements' : 'Design input unavailable';
+  $('submitted-brief').textContent = prose ? job.requirements || 'No saved brief.' : 'Could not read the submitted JSON.';
+  $('submitted-brief').scrollTop = 0;
+  $('submitted-advice').textContent = prose
+    ? 'After the build, open Inputs to review any recorded design choices and unresolved requirements.'
+    : 'Check the build stages for progress and open Inputs to inspect the original text.';
 }
 
 export function designEditor(readStarter, dialog, validityChanged) {

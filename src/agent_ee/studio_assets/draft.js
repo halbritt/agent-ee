@@ -234,7 +234,7 @@ export function showDraft(starter, values, mode, plan, valid, building = false) 
   if (!rc || !valid || !parameters.every((key) => Number.isFinite(values[key]) && values[key] > 0)) {
     $('response').hidden = true;
     drawing.textContent = rc ? 'Enter valid component values and dimensions to update the preview.'
-      : 'Your board preview will appear here during the build.';
+      : 'Board images come from the saved KiCad project.';
     $('legend').textContent = '';
     return;
   }

@@ -146,6 +146,35 @@
     </aside>
 
     <div id="workspace" hidden>
+      <section id="submitted" aria-label="Build inputs" class="viewer" hidden>
+        <div class="toolbar">
+          <span class="eyebrow" id="submitted-source"></span>
+          <span id="submitted-stage"></span>
+        </div>
+        <div id="declared" hidden>
+          <div id="declared-facts"></div>
+          <h2>Declared connections</h2>
+          <p>Follow a pin to its component or net. These connections come from your JSON, before KiCad placement and routing.</p>
+          <div id="declared-explorer">
+            <div class="declared-picker">
+              <div class="switch" id="declared-modes" role="group" aria-label="Browse connections by">
+                <button data-kind="nets" aria-pressed="true">Nets</button>
+                <button data-kind="parts" aria-pressed="false">Components</button>
+              </div>
+              <input type="search" id="declared-search" placeholder="Net, part or pin" aria-label="Find a net, component or pin" autocomplete="off" spellcheck="false">
+              <div id="declared-options" role="group" aria-label="Matching items" aria-description="Use the arrow keys to select an item."></div>
+              <span id="declared-current" role="status" class="sr-only"></span>
+            </div>
+            <div id="declared-detail" role="region" aria-label="Selected connections" tabindex="-1"></div>
+          </div>
+        </div>
+        <div id="submitted-text" hidden>
+          <h2 id="submitted-title"></h2>
+          <p id="submitted-brief" tabindex="0"></p>
+          <p id="submitted-advice"></p>
+        </div>
+      </section>
+
       <section id="draft" aria-label="Intent preview" class="viewer" hidden>
         <div class="toolbar">
           <span class="eyebrow">Design preview</span>

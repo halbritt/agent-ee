@@ -1,5 +1,5 @@
 import { $, element, localURL, save } from './dom.js';
-import { designEditor } from './design.js';
+import { designEditor, showSubmitted } from './design.js';
 import { showDraft, chooseCutoff } from './draft.js';
 import { showMedia, closeMedia, snapshot } from './preview.js';
 import { renderReport } from './report.js';
@@ -11,6 +11,7 @@ const titles = {
   cancelled: 'Cancelled', failed: 'Build failed', complete: 'Build complete',
 };
 const active = (job) => ['queued', 'cancelling', 'running'].includes(job.state);
+const submittedInput = (job) => job.mode === 'design' || job.mode === 'prose';
 let config, current, timer, activeTimer, mode = 'starter', plan = 'outline';
 let loading = false, posting = false, revision = 0;
 
@@ -386,7 +387,9 @@ function remember(job) {
 
 const compact = matchMedia('(max-width: 760px)');
 function setProgressOpen() {
-  if (current) $('progress').open = current.state !== 'complete' || !compact.matches;
+  if (!current) return;
+  const collapse = current.state === 'complete' || (active(current) && submittedInput(current));
+  $('progress').open = !compact.matches || !collapse;
 }
 compact.addEventListener('change', setProgressOpen);
 
@@ -413,7 +416,7 @@ function showJob(job, fresh) {
     job.output?.assembly !== 'hand' || !job.output.files?.some((item) => item.file === 'design.json');
   $('progress').hidden = !job.stages.length;
   // Leave the disclosure alone while polling so a reader can keep it open.
-  if (fresh || changed) setProgressOpen();
+  if (fresh || (changed && !active(job))) setProgressOpen();
   const completed = job.stages.filter((s) => s.state === 'complete').length;
   $('stage-count').textContent = completed + ' of ' + job.stages.length + ' complete';
   // Update each stage in place so polling preserves keyboard focus.
@@ -436,7 +439,13 @@ function showJob(job, fresh) {
   });
   live(titles[job.state] + ' ' + job.name + ' ' + $('description').textContent);
   const media = showMedia(job.output);
-  if (!media && active(job)) {
+  const building = !media && active(job);
+  const submitted = $('submitted');
+  const showInputs = building && submittedInput(job);
+  if (showInputs) showSubmitted(job, fresh || submitted.hidden);
+  else if (submitted.contains(document.activeElement)) one('#job h1').focus({ preventScroll: true });
+  submitted.hidden = !showInputs;
+  if (building && !showInputs) {
     if (fresh || $('draft').hidden) {
       showDraft(config.starter, job.values || {}, job.mode, plan, true, true);
       $('response').hidden = $('advice').hidden = true;
@@ -523,6 +532,7 @@ function navigate() {
   clearTimeout(activeTimer);
   revision++;
   closeMedia();
+  $('submitted').hidden = true;
   current = undefined;
   $('dialog').close();
   const hash = location.hash.slice(1);
