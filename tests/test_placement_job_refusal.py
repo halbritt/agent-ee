@@ -132,18 +132,23 @@ class RefusalReportTests(fixture.Fixture):
         self.assertEqual(set(report['phases']), {'setup'})
 
     def test_job_only_external_native_checkout_refuses_before_placement(self):
-        from agent_ee import routing_adapter
+        from agent_ee import kicad_route_attempt, routing_adapter
         checkout = Path(require_kicad_route())
         if not routing_adapter.is_rust_capable_checkout(checkout):
             self.skipTest('requires a Rust-capable checkout for host executable ownership')
         # Use the same clean source and actual native executable at a different
         # location. Only the operator's checkout selection differs.
         alternate = self.dir / 'external-checkout'
-        subprocess.run(['git', 'clone', '--quiet', '--local', '--no-hardlinks', str(checkout), str(alternate)],
-                       check=True, timeout=60)
-        head = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
-        subprocess.run(['git', '-C', str(alternate), 'checkout', '--quiet', '--detach', head],
-                       check=True, timeout=60)
+        if kicad_route_attempt.bundled_router(checkout):
+            # The source distribution carries the upstream revision, not a nested Git repository.
+            shutil.copytree(checkout, alternate, ignore=shutil.ignore_patterns('target', '__pycache__'))
+            head = (checkout / 'UPSTREAM').read_text().split()[0]
+        else:
+            subprocess.run(['git', 'clone', '--quiet', '--local', '--no-hardlinks', str(checkout), str(alternate)],
+                           check=True, timeout=60)
+            head = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
+            subprocess.run(['git', '-C', str(alternate), 'checkout', '--quiet', '--detach', head],
+                           check=True, timeout=60)
         executable = alternate / 'rust-engine/target/release/kicad-route-engine'
         executable.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(routing_adapter.resolve_kicad_route_engine(checkout), executable)
