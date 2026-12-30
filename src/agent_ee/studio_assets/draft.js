@@ -142,7 +142,7 @@ function outline(width, height, thickness) {
   };
   return `<svg viewBox="0 0 840 458" role="img" aria-label="Concept sketch of a ${w} by ${h} mm board, ${thickness} mm thick, with two 2-pin headers, a resistor and a capacitor">
     <defs>
-      <linearGradient id="mask" x2="94%" y2="100%"><stop stop-color="#198a73"/><stop offset=".53" stop-color="#087865"/><stop offset="1" stop-color="#095647"/></linearGradient>
+      <linearGradient id="mask" x2="94%" y2="100%"><stop stop-color="#14816c"/><stop offset=".53" stop-color="#087865"/><stop offset="1" stop-color="#095647"/></linearGradient>
       <linearGradient id="alloy" x2="5%" y2="100%"><stop stop-color="#708b93"/><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#96b5be"/></linearGradient>
       <linearGradient id="pin" x2="20%" y2="96%"><stop stop-color="#ffdd87"/><stop offset=".65" stop-color="#fff2c9"/><stop offset="1" stop-color="#ecac48"/></linearGradient>
       <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${15*t}"/></filter>

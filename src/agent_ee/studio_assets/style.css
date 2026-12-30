@@ -424,7 +424,7 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 #drawing { min-height: 280px; }
 #drawing > svg { position: absolute; width: 100%; height: 100%; }
 #drawing text { text-anchor: middle; font-family: var(--mono); }
-.board-text { font-weight: bold; fill: #edfff9; }
+.board-text { font-weight: bold; fill: #fff; }
 .silk { stroke: #e1faf0; stroke-width: .095; fill: none; }
 .guides { stroke: #94c0c3; fill: none; }
 .dimension {
