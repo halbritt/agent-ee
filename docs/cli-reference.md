@@ -12,7 +12,7 @@ from handled invocation/refusal errors go to stderr with an `agent-ee:` prefix.
 
 | Command | Arguments | Effect |
 | --- | --- | --- |
-| `studio` | `[--check] [--workspace DIR] [--open RUN] [--port PORT] [--no-browser] [--allow-prose] [--author codex:MODEL:EFFORT]` | Run [Studio](studio.md) on a private loopback URL. Use `--check` to test the tools and sandbox and exit. Local designs are offline. Prose needs explicit opt-in. |
+| `studio` | `[--check] [--workspace DIR] [--open RUN]… [--port PORT] [--no-browser] [--allow-prose] [--author codex:MODEL:EFFORT]` | Run [Studio](studio.md) on a private loopback URL. Repeat `--open` to list several finished runs in Builds. Use `--check` to test the tools and sandbox and exit. Local designs are offline. Prose needs explicit opt-in. |
 | `starter` | `--out NEW [--resistance-ohm N] [--capacitance-nf N] [--width-mm N] [--height-mm N]` | Build an offline RC low-pass filter with native previews, KiCad project and checked exports under `NEW/downloads/`. Defaults are 10000 Ω, 100 nF, 30 × 20 mm. |
 | `--version` | | Print the installed version. |
 | `build run` | `PLAN --out RUN [--resume] [--through STAGE]` | Execute 7-stage generative build pipeline (`requirements` through `package`) |

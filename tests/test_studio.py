@@ -407,6 +407,26 @@ class StudioCase(unittest.TestCase):
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_open_multiple_runs_starts_with_the_first_and_leaves_the_workspace_empty(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = root / 'scratch'
+        argv = ['studio', '--no-browser', '--workspace', str(workspace)]
+        for i, name in enumerate(['Divider', 'Filter']):
+            folder = root / name
+            folder.mkdir()
+            write_json(folder / 'project.json', dict(REQUEST, name=name, id=name, state='complete',
+                                                     created=f'2026-01-0{i+1}T00:00:00Z'))
+            argv.extend(['--open', str(folder)])
+        argv.extend(['--open', str(root / 'Divider')])
+        with patch.object(studio_http, 'serve') as serve, patch('sys.stdout', new_callable=StringIO) as output:
+            serve.return_value.__enter__.return_value.url = 'http://127.0.0.1/'
+            self.assertEqual(cli.main(argv), 0)
+        active = serve.call_args.args[0]
+        self.assertEqual([job['name'] for job in active.recent()], ['Filter', 'Divider'])
+        start_id = output.getvalue().split('#build/')[1].splitlines()[0]
+        self.assertEqual(active.get(start_id)['name'], 'Divider')
+        self.assertEqual(list(workspace.iterdir()), [])
+
     def test_brief_hint_uses_the_installed_launcher_and_preserves_unsaved_work(self):
         hint = studio.prose_unavailable(None)
         self.assertIn('Save your brief', hint)

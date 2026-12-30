@@ -33,7 +33,8 @@ def configure_parser(sub):
     ui = sub.add_parser('studio', help='open the local KiCad design studio in a browser')
     ui.add_argument('--version', action='version', version=f'agent-ee Studio {__version__}')
     ui.add_argument('--workspace', type=Path, help='directory for builds (default: user data directory)')
-    ui.add_argument('--open', type=Path, metavar='RUN', help='inspect an existing Studio or starter output directory')
+    ui.add_argument('--open', type=Path, metavar='RUN', action='append',
+                    help='inspect a Studio or starter output folder. Repeat to add more runs to Builds.')
     ui.add_argument('--port', type=int, default=0, help='loopback port (default: choose a free port)')
     ui.add_argument('--no-browser', action='store_true', help='print a private link without opening a browser')
     ui.add_argument('--check', action='store_true',
@@ -511,7 +512,9 @@ def execute(args):
         with workspace.open(), serve(workspace, args.port) as server:
             url = server.url
             if args.open:
-                url += '#build/' + workspace.attach(args.open)
+                folders = dict.fromkeys(path.expanduser().resolve() for path in args.open)
+                attached = [workspace.attach(folder) for folder in folders]
+                url += '#build/' + attached[0]
             print(f'Agent-ee Studio   {url}\nWorkspace         {workspace.root}\n'
                   'Keep this URL private. Press Ctrl-C to stop.', flush=True)
             if not args.no_browser:
