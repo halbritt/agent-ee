@@ -18,6 +18,7 @@ import sys
 from urllib.parse import urlsplit
 import zipfile
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -51,8 +52,14 @@ def launch(app, output, existing):
 def download(page, locator, *, filename=None):
     expected = filename or locator.get_attribute('download')
     assert expected, 'Provide the expected name for an action that generates a file'
-    with page.expect_download() as pending:
-        locator.click()
+    # Blink throttles DownloadURL after ten downloads in one second
+    # (LocalFrame::ShouldThrottleDownload). Pace repeated user clicks and
+    # require a real browser download for every file, including snapshots.
+    try:
+        with page.expect_download() as pending:
+            locator.click(delay=125)
+    except PlaywrightTimeout as error:
+        raise AssertionError(f'No browser download for {expected}') from error
     result = pending.value
     assert result.suggested_filename == expected, (result.suggested_filename, expected)
     return result.path().read_bytes()
