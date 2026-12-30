@@ -47,11 +47,11 @@ class Model:
         self.doc['nodes'].append(dict(name=ref, children=[], **(pose or dict(translation=[.012, 0, .027]))))
         return index
 
-    def box(self, name='pin', x=0, z=0, dx=.3, dz=.4, ys=(-1, 3), *, top=None, parent=0, **pose):
+    def box(self, name='pin', x=0, z=0, dx=.3, dz=.4, ys=(-1, 3), *, top=None, end_x=None, parent=0, **pose):
         vertices, indices = bytearray(), bytearray()
-        for y, width in zip(ys, (dx, top if top is not None else dx)):
+        for y, width, center in zip(ys, (dx, top if top is not None else dx), (x, x if end_x is None else end_x)):
             for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                vertices.extend(struct.pack('<3fI', (x + width*a)/1000, y/1000, (z + dz*b)/1000, 0))
+                vertices.extend(struct.pack('<3fI', (center + width*a)/1000, y/1000, (z + dz*b)/1000, 0))
         for i in range(4):
             j = (i + 1) % 4
             indices.extend(struct.pack('<6H', i, j, j+4, j+4, i+4, i))
@@ -148,6 +148,51 @@ class PinFitTests(unittest.TestCase):
         result = self.analyze(_row())
         self.assertEqual(result['checked'], 0)
         self.assertIsNone(result['rows'][0]['gap_mm'])
+
+    def test_staggered_parallel_strips_with_overlapping_projections_are_not_a_pin(self):
+        ref = self.model.part()
+        rotation = [0, math.sin(math.pi / 8), 0, math.cos(math.pi / 8)]
+        # Diagonal strips straddle both axes in projection, but they are 0.14 mm
+        # apart and neither spans the thickness nor crosses the center.
+        self.model.box(parent=ref, z=-.09, dz=.02, ys=(-1, 1.25), rotation=rotation)
+        self.model.box(parent=ref, z=.09, dz=.02, ys=(.75, 3), rotation=rotation)
+        self.model.box(parent=ref, x=2)
+        result = self.analyze(_row(), _row(number='2', at=(14, 27)))
+        self.assertEqual(result['checked'], 1, result)
+        first, second = result['rows']
+        self.assertEqual(first['state'], 'unknown')
+        self.assertIsNone(first['gap_mm'])
+        self.assertIn('connected', first['reason'])
+        self.assertEqual(second['state'], 'clear')
+
+    def test_point_contact_alone_does_not_establish_a_continuous_pin_surface(self):
+        ref = self.model.part()
+        self.model.box(parent=ref, x=-.1, z=-.1, dx=.1, dz=.1, ys=(-1, 1))
+        self.model.box(parent=ref, x=.1, z=.1, dx=.1, dz=.1, ys=(1, 3))
+        result = self.analyze(_row())
+        self.assertEqual(result['checked'], 0, result)
+        self.assertIn('connected', result['rows'][0]['reason'])
+
+    def test_common_edges_outside_the_board_do_not_join_two_bore_surfaces(self):
+        ref = self.model.part()
+        rotation = [0, math.sin(math.pi / 8), 0, math.cos(math.pi / 8)]
+        for x in (-.25, .25):
+            # Both branches meet on the same rim at y = 3 mm. At the top
+            # copper plane y = 2 mm a 0.065 mm gap still separates them.
+            self.model.box(parent=ref, x=x, end_x=0, dx=.03, dz=.25, rotation=rotation)
+        result = self.analyze(_row())
+        self.assertEqual(result['checked'], 0, result)
+        self.assertIn('connected', result['rows'][0]['reason'])
+
+    def test_bent_lead_with_separately_rounded_mesh_edges_stays_measurable(self):
+        ref = self.model.part()
+        self.model.box(parent=ref, x=-.1, end_x=.1, ys=(-1, 1))
+        # Same seam in a second primitive, displaced by one float32 step in metres.
+        self.model.box(parent=ref, x=.1, end_x=-.1, ys=(.9999999, 3))
+        result = self.analyze(_row())
+        self.assertEqual(result['checked'], 1, result)
+        self.assertEqual(result['rows'][0]['state'], 'interference')
+        self.assertAlmostEqual(result['rows'][0]['gap_mm'], .55 - math.hypot(.4, .4), places=5)
 
     def test_outline_or_thickness_mismatch_does_not_certify_the_wrong_board(self):
         self.model.box(parent=self.model.part())

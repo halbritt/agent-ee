@@ -5,6 +5,7 @@ tessellated model at its installed position. They say nothing about insertion,
 flexible retainers, plating, tolerances or the supplier's intended board.
 """
 from collections import defaultdict
+from itertools import product
 import json
 import math
 from pathlib import Path
@@ -215,14 +216,70 @@ def _slab(scene, board, geometry):
 
 
 def _clipped(face, low, high):
-    """All vertices of a triangle clipped against the two faces of the board."""
-    points = [p for p in face if low <= p[1] <= high]
-    for i, a in enumerate(face):
-        b = face[i - 1]
-        for plane in (low, high):
+    """Walk the perimeter in order so shared edges survive slab clipping."""
+    points = []
+    for i, b in enumerate(face):
+        a = face[i - 1]
+        for plane in ((low, high) if a[1] < b[1] else (high, low)):
             if min(a[1], b[1]) < plane < max(a[1], b[1]):
                 points.append(a + (b - a) * ((plane - a[1]) / (b[1] - a[1])))
+        if low <= b[1] <= high:
+            points.append(b)
     return np.asarray(points)
+
+
+_NEIGHBORS = tuple(product((-1, 0, 1), repeat=3))
+
+
+def _connected(polygons, eps):
+    """Require one edge-connected surface within this hole's clipped slab."""
+    # Different CAD faces can have separate float32 copies of a common edge.
+    # Use one fixed representative per cell and check neighboring cells too.
+    # Two points sharing a representative differ by at most eps on each axis.
+    step = eps / 2
+    vertices = {}
+
+    def vertex(x, y, z):
+        i, j, k = key = math.floor(x / step), math.floor(y / step), math.floor(z / step)
+        if key in vertices:
+            return vertices[key][0]
+        for dx, dy, dz in _NEIGHBORS:
+            match = vertices.get((i + dx, j + dy, k + dz))
+            if match is not None:
+                number, a, b, c = match
+                if max(abs(a - x), abs(b - y), abs(c - z)) <= step:
+                    return number
+        number = len(vertices)
+        vertices[key] = number, x, y, z
+        return number
+
+    # At most five corners per crossing. Union by size avoids a quadratic
+    # search even for many coincident faces, including across GLB primitives.
+    parents = [-1] * len(polygons)
+
+    def root(i):
+        while parents[i] >= 0:
+            i = parents[i]
+        return i
+
+    edges = {}
+    for i, polygon in enumerate(polygons):
+        ids = [vertex(*point) for point in polygon.tolist()]
+        for j, a in enumerate(ids):
+            b = ids[j - 1]
+            if a == b:
+                continue
+            edge = (a, b) if a < b else (b, a)
+            other = edges.setdefault(edge, i)
+            if other == i:
+                continue
+            u, v = root(i), root(other)
+            if u != v:
+                if parents[u] > parents[v]:
+                    u, v = v, u
+                parents[u] += parents[v]
+                parents[v] = u
+    return parents[root(0)] == -len(polygons)
 
 
 def _covers(spans, axis, low, high, eps):
@@ -243,7 +300,7 @@ def _covers(spans, axis, low, high, eps):
 def _measure(scene, entries, rows, other, slab):
     low, high, eps = slab
     centers = np.array([_vector(row['at_mm'], 2) for row in rows] + [_vector(at, 2) for at in other])
-    spans = [[] for _ in rows]
+    surfaces = [[] for _ in rows]
     extents = np.zeros(len(rows))
     for faces in scene.faces(entries):
         heights = faces[:, :, 1]
@@ -269,7 +326,7 @@ def _measure(scene, entries, rows, other, slab):
                 raise ValueError('Ambiguous pin geometry.')
             if index >= len(rows) or rows[index]['reason']:
                 continue
-            spans[index].append((xyz.min(axis=0), xyz.max(axis=0)))
+            surfaces[index].append(xyz)
             # A cylinder is convex. The farthest projected point of each
             # clipped polygon occurs at a vertex, including new edge crossings.
             extents[index] = max(extents[index], radius.max())
@@ -277,14 +334,18 @@ def _measure(scene, entries, rows, other, slab):
     for index, row in enumerate(rows):
         if row['reason']:
             continue
+        polygons = surfaces[index]
+        spans = [(p.min(axis=0), p.max(axis=0)) for p in polygons]
         diameter = row['hole_mm']
         if type(diameter) not in (int, float) or not math.isfinite(diameter) or diameter <= 0:
             row.update(hole_mm=None, reason='Invalid nominal hole diameter.')
-        elif not _covers(spans[index], 1, low + eps, high - eps, eps):
+        elif not _covers(spans, 1, low + eps, high - eps, eps):
             row['reason'] = 'Model does not cover the full board thickness at this hole.'
-        elif any(not _covers(spans[index], axis, at - eps, at + eps, eps)
+        elif any(not _covers(spans, axis, at - eps, at + eps, eps)
                  for axis, at in zip((0, 2), centers[index])):
             row['reason'] = 'Could not identify a single pin around this hole center.'
+        elif not _connected(polygons, eps):
+            row['reason'] = 'Could not identify one connected pin surface through this hole.'
         else:
             gap = diameter / 2 - extents[index]
             row['gap_mm'] = round(float(gap), 6)

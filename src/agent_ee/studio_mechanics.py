@@ -90,7 +90,8 @@ def describe(facts, bom):
             message = f'Smallest modeled radial gap is {gap:.4g} mm at {label}.'
         summary += ' ' + message
         if tightest['state'] in ('contact', 'interference'):
-            warnings.append(message + ' Retention features can flex. Check the finished hole and insertion method.')
+            warnings.append(message + ' Check the finished hole, insertion method and whether the exact part '
+                             'has a retention feature designed to flex.')
     if result.get('reason'):
         notes.append(result['reason'])
     if total > checked or result.get('reason'):
