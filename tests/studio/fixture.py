@@ -88,6 +88,29 @@ class Fixture:
         return self.root / key
 
     def get(self, key):
+        # Open directly by URL. These immutable progress snapshots never block
+        # other tests' submissions or involve a subscription.
+        if key in ("4" * 32, "5" * 32):
+            if key.startswith("4"):
+                design = json.loads((ROOT / "fixtures/design-examples/555-oscillator.json").read_text())
+                design["assembly"] = "hand"
+                for part in design["parts"].values():
+                    del part["lcsc"]
+                request = dict(name="555 oscillator", mode="design", design=json.dumps(design))
+                current = "placement-routing"
+            else:
+                request = dict(name="Voltage divider", mode="prose",
+                               requirements="Make a 3.3 V voltage divider for hand assembly.\n"
+                                            "Use two 10 kΩ resistors and 2.54 mm headers.")
+                current = "intent"
+            inputs = studio_job.validate_request(request, prose=True)
+            stages, state = [], "complete"
+            for step, label in studio_job.LABELS.items():
+                stages.append(dict(id=step, label=label, state="running" if step == current else state))
+                if step == current:
+                    state = "pending"
+            return dict(inputs, id=key, state="running", message=studio_job.LABELS[current],
+                        created="2026-01-02T03:04:05Z", stages=stages)
         return deepcopy(self.jobs[key])
 
     def submit(self, data):
