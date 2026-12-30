@@ -20,6 +20,29 @@ SCOPE = dict(board='project/rc_filter.kicad_pcb', schematic='project/rc_filter.k
 DISPLAY_NAME = '<script>&"Ω / '.ljust(80, 'W')
 
 
+class PlacementSearchTests(unittest.TestCase):
+    def test_counts_actual_steps_and_reports_deadline_without_turning_it_into_a_violation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            stage = retained_run.CompletedStage('placement-routing', base, base / 'candidate', {})
+            self.assertIsNone(studio_outputs._placement_search([stage]))
+            (base / 'placement').mkdir()
+            path = base / 'placement/job-report.json'
+            engine = dict(budget=dict(limited=False), seeds=[dict(steps=1570), dict(steps=4400)])
+            write_json(path, dict(engine=engine))
+            self.assertEqual(studio_outputs._placement_search([stage]),
+                             'Placement search ran 5,970 steps across 2 starts.')
+            engine['budget']['limited'] = True
+            engine['seeds'][1] = dict(status='not_run_budget')
+            write_json(path, dict(engine=engine))
+            text = studio_outputs._placement_search([stage])
+            self.assertIn('1,570 steps across one start', text)
+            self.assertIn('time limit', text)
+            engine['seeds'] = [dict(status='completed')]
+            write_json(path, dict(engine=engine))
+            self.assertIsNone(studio_outputs._placement_search([stage]))
+
+
 class AssemblyGuideTests(unittest.TestCase):
     def setUp(self):
         self.board = dict(origin=[100, 75], width_mm=30, height_mm=20, layers=['F.Cu', 'B.Cu'],

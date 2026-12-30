@@ -277,6 +277,7 @@ def check_inspection(browser, output, data, *, transient):
     page.pdf(path=output / 'inspection.pdf', prefer_css_page_size=True, print_background=True)
     page.locator('summary').click()
     expect(page.locator('pre')).to_be_visible()
+    expect(page.locator('pre')).to_contain_text('Placement search ran')
     assert requested == [report.resolve().as_uri()], requested
     page.close()
 
@@ -405,6 +406,7 @@ def exercise(app, output, existing, oscillator):
             for binary, checksum in release['engines'].items():
                 assert checksum in data['versions.txt'].decode(), binary
             page.locator('[data-tab="summary"]').click()
+            expect(page.locator('#summary')).to_contain_text(project['output']['placement_search'])
             assert download(page, page.locator('#summary a[download="bare-board.zip"]')) == data['bare-board.zip']
             assert download(page, page.locator('#summary a[download="inspection.html"]')) == data['inspection.html']
             check_inspection(browser, output, data['inspection.html'], transient=not timer)

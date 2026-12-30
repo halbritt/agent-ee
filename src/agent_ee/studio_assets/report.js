@@ -86,6 +86,7 @@ function overview(job, output, files, checks) {
     }
   }
   if (metrics.length) section.append(metricList(metrics));
+  if (output.placement_search) section.append(element('p', output.placement_search));
   const open = checks.filter((check) => check.state !== 'pass').length;
   if (open) jump(open + (open === 1 ? ' check needs review' : ' checks need review'), 'checks');
   if (pending.length) {

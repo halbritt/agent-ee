@@ -412,6 +412,33 @@ def _physical_obligations(run, report, stage):
                  status='pending') for item in items if item['mode'] == 'bench']
 
 
+def _placement_search(stages):
+    """Explain variation between layouts without treating search effort as a design check."""
+    stage = next((s for s in stages if s.name == 'placement-routing'), None)
+    if stage is None:
+        return None
+    path = retained_path(stage.directory, 'placement/job-report.json')
+    if not path.is_file():
+        return None
+    engine = read_json(path).get('engine')
+    if not isinstance(engine, dict) or not isinstance(engine.get('seeds'), list):
+        return None
+    seeds = engine['seeds']
+    if not all(isinstance(seed, dict) for seed in seeds):
+        return None
+    # Older reports can lack search statistics. An unstarted seed has no step count.
+    active = [s for s in seeds if s.get('status') != 'not_run_budget']
+    if not active or not all(type(s.get('steps')) is int and s['steps'] >= 0 for s in active):
+        return None
+    steps = sum(s['steps'] for s in active)
+    runs = 'one start' if len(active) == 1 else f'{len(active)} starts'
+    summary = f'Placement search ran {steps:,} {"step" if steps == 1 else "steps"} across {runs}.'
+    budget = engine.get('budget')
+    if (isinstance(budget, dict) and budget.get('limited')) or any(s.get('refinement_stopped_by_time') for s in active):
+        summary += ' The time limit shortened the search. Another build may place and route parts differently.'
+    return summary
+
+
 def _report(job, stage, report, rows, limitations, facts, versions, *, display_name=None, board_filename=None):
     lines = ['KiCad project inspection']
     if display_name:
@@ -427,6 +454,8 @@ def _report(job, stage, report, rows, limitations, facts, versions, *, display_n
                   f'  Procedure — {obligation["procedure"]}']
     lines += [*job['warnings'], '']
     lines.extend(f'{row["label"]} — {row["value"]}' for row in job['metrics'])
+    if job.get('placement_search'):
+        lines.append(job['placement_search'])
     lines += ['', 'Final software checks']
     lines.extend(f'{row["label"]} ({row["state"]}) — {row["detail"]}' for row in job['checks'])
     lines += ['', 'Electrical and placement coverage', *_coverage(rows)]
@@ -517,6 +546,8 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
     checks, metrics, warnings = _summary(rows, facts, accepted, profiles=profiles, hand=assembly == 'hand')
     job = dict(files=[], views=views, checks=checks, metrics=metrics, warnings=warnings + diagnostics + notices,
                assembly=assembly, bom=released, physical_obligations=_physical_obligations(run, report, stage))
+    if search := _placement_search(stages):
+        job['placement_search'] = search
     if response:
         job['response'] = response
     erc = _final_check(rows, 'erc')
