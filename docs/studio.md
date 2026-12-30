@@ -78,11 +78,13 @@ Open a finished command-line run with `./studio --open "$HOME/first-filter"`. It
 
 For a second offline circuit, choose **Design JSON → Try 555 oscillator**. The editor opens a hand-assembly copy of the bundled eight-part timer without supplier codes. Expand **Connections** to see which pins belong to each net. While the board builds, select a net and follow a pin to its component. The design checks include the timer connections and the distances from the bypass capacitor to the supply and return pins. Frequency, duty cycle and output drive still need bench measurements.
 
-**Prose generation** is off by default. To enable it, install the native Codex CLI, sign in with your ChatGPT subscription, then run
+**Prose generation** is off by default. If Studio is already open, choose **Save brief** to keep your text. Wait for any build to finish and press **Ctrl+C** in the Studio terminal to release the workspace. Install the native Codex CLI and sign in with your ChatGPT subscription. From the extracted folder, run
 
 ```sh
 ./studio --allow-prose
 ```
+
+For the Debian package, run `/usr/bin/agent-ee studio --allow-prose`. In the new session choose **Describe → Open text file** to restore your saved brief.
 
 The brief goes to the selected subscription model. The author can inspect stock CAD and, for supplier designs, look up parts and download supplier data. Only submit text you want the provider to process. The subscription must support the model you select. Use `--author codex:MODEL:EFFORT` to choose another available Codex model. Authentication or quota errors stop generation. Studio never falls back to an API key. An example brief is
 

@@ -53,7 +53,11 @@ def configure_parser(sub):
 def prose_unavailable(author):
     """Check local availability without using the subscription or opening credentials."""
     if author is None:
-        return 'To generate from a brief, sign in with Codex and run agent-ee studio --allow-prose.'
+        root = Path(__file__).resolve().parents[2]
+        command = ('/usr/bin/agent-ee studio' if root == Path('/usr/lib/agent-ee')
+                   else './studio' if (root / 'studio').is_file() else 'agent-ee studio')
+        return ('Save your brief first. After active builds finish, press Ctrl+C in the Studio terminal. '
+                f'Sign in with Codex, run {command} --allow-prose, then choose Describe → Open text file.')
     definition = studio_job.design_generate.author_definition(author)
     if definition['harness'] != 'codex':
         raise ValueError('Studio supports codex:MODEL:EFFORT with a signed-in subscription.')

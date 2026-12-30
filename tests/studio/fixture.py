@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agent_ee import studio_http, studio_intent, studio_job, studio_render  # noqa: E402
+from agent_ee import studio, studio_http, studio_intent, studio_job, studio_render  # noqa: E402
 from agent_ee.storage import digest  # noqa: E402
 
 
@@ -82,7 +82,7 @@ class Fixture:
 
     def config(self, *, probe=True):
         return dict(starter=self.starter, ready=True, version="test", tools=[], jobs=list(self.jobs.values()),
-                    prose=False, prose_reason="Start Studio with --allow-prose and sign in to Codex.")
+                    prose=False, prose_reason=studio.prose_unavailable(None))
 
     def project_dir(self, key):
         return self.root / key

@@ -407,6 +407,13 @@ class StudioCase(unittest.TestCase):
 
 
 class ToolchainTests(unittest.TestCase):
+    def test_brief_hint_uses_the_installed_launcher_and_preserves_unsaved_work(self):
+        hint = studio.prose_unavailable(None)
+        self.assertIn('Save your brief', hint)
+        self.assertIn('./studio --allow-prose', hint)
+        with patch.object(studio, '__file__', '/usr/lib/agent-ee/src/agent_ee/studio.py'):
+            self.assertIn('/usr/bin/agent-ee studio --allow-prose', studio.prose_unavailable(None))
+
     def test_studio_launcher_reports_its_own_version_without_probing(self):
         with patch.object(studio, 'toolchain', side_effect=AssertionError('tools probed')), \
                 patch('sys.stdout', new_callable=StringIO) as out, self.assertRaises(SystemExit) as exit:

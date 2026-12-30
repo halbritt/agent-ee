@@ -109,7 +109,7 @@ function applyHealth() {
   badge.textContent = config.jobs.length;
   badge.hidden = !config.jobs.length;
   message('subscription', config.prose ? 'Building sends this brief to your signed-in Codex subscription.'
-    : config.prose_reason || 'Run agent-ee studio --allow-prose with a signed-in Codex subscription to enable builds from text.');
+    : config.prose_reason || 'Save your brief and restart Studio with --allow-prose and a signed-in Codex subscription.');
   $('blocking').hidden = config.ready;
   $('blocking').replaceChildren();
   if (config.checking) {
