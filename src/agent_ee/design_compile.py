@@ -12,7 +12,7 @@ from pathlib import Path
 from .design import (
     CLASS_SYMBOLS,
     CURRENT_RISE,
-    FAB_PROFILE,
+    FAB_PROFILES,
     DesignError,
     blob,
     current_minimum_mm,
@@ -71,7 +71,8 @@ def current_requirement(design):
 
 
 def current_text(design):
-    copper = load(FAB_PROFILE)["stackup"]["layers"]
+    profile_path, _ = FAB_PROFILES[design["board"]["thickness_mm"]]
+    copper = load(profile_path)["stackup"]["layers"]
     widths = ", ".join(
         f"{net} {spec['current_ma']:g} mA at least {current_minimum_mm(spec['current_ma'], copper):g} mm"
         for net, spec in sorted(design["currents"].items())
@@ -427,8 +428,19 @@ def circuit(design, root, libraries):
 
 
 def envelope(design, root):
-    profile = load(DATA / "jlc-2layer-fab-profile.json")
-    facts = (DATA / "jlc-2layer-selected-facts.txt").read_bytes()
+    b = design["board"]
+    profile_path, facts_path = FAB_PROFILES[b["thickness_mm"]]
+    profile = load(profile_path)
+    stack = profile["stackup"]
+    if stack["nominal_thickness_mm"] != b["thickness_mm"]:
+        raise DesignError(["board.thickness_mm: selected profile has a different nominal thickness"])
+    # The design core fills the space between the two copper layers. Keep the
+    # supplier's unspecified physical dielectric thickness untouched.
+    front, core, back = stack["layers"]
+    core = dict(core, thickness_mm=round(
+        b["thickness_mm"] - front["thickness_mm"] - back["thickness_mm"], 6
+    ))
+    facts = facts_path.read_bytes()
     (root / "fab-sources").mkdir()
     (root / "fab-sources/selected-facts.txt").write_bytes(facts)
     for item in [
@@ -440,7 +452,6 @@ def envelope(design, root):
     for limit in profile["limits"]:
         limit["requirement"] = f"R-envelope-{design['name']}-fab-profile"
     write_json(root / "fab-profile.json", profile)
-    b = design["board"]
     x, y = BOARD_ORIGIN_MM
     w, h = b["width_mm"], b["height_mm"]
     right = float(Decimal(x) + Decimal(str(w)))
@@ -471,25 +482,7 @@ def envelope(design, root):
             stackup=dict(
                 thickness_mm=b["thickness_mm"],
                 thickness_basis="nominal-design",
-                layers=[
-                    dict(
-                        kind="copper",
-                        name="F.Cu",
-                        thickness_mm=0.035,
-                        copper_weight_oz=1,
-                    ),
-                    dict(
-                        kind="dielectric",
-                        name="core",
-                        thickness_mm=round(b["thickness_mm"] - 0.07, 6),
-                    ),
-                    dict(
-                        kind="copper",
-                        name="B.Cu",
-                        thickness_mm=0.035,
-                        copper_weight_oz=1,
-                    ),
-                ],
+                layers=[front, core, back],
             ),
             fixed_footprints=[
                 dict(

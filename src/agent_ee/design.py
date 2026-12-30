@@ -21,8 +21,17 @@ CLASS_SYMBOLS = dict(
 )
 
 
-# The packaged fabrication profile: its stackup gives the copper for current-derived widths.
+# Select the profile and its matching source transcription together. Keep the
+# original path available to callers that use the 1.2 mm profile directly.
 FAB_PROFILE = Path(__file__).parent / "data/jlc-2layer-fab-profile.json"
+FAB_PROFILES = {
+    1.2: (FAB_PROFILE, FAB_PROFILE.with_name("jlc-2layer-selected-facts.txt")),
+    1.6: (
+        FAB_PROFILE.with_name("jlc-2layer-1p6-fab-profile.json"),
+        FAB_PROFILE.with_name("jlc-2layer-1p6-selected-facts.txt"),
+    ),
+}
+SUPPORTED_THICKNESSES_MM = tuple(FAB_PROFILES)
 # The allowed temperature rise for widths derived from declared currents (AGENTEE-582). The tool
 # had no default; this value is agent-selected and recorded with every derived width.
 CURRENT_RISE = dict(
@@ -521,10 +530,11 @@ def validate(design, captures=None, *, cad_only=False):
                     fail("board." + k, "use whole nanometres")
         if board["copper_layers"] != 2 or type(board["copper_layers"]) is not int:
             fail("board.copper_layers", "only two copper layers are supported; set 2")
-        if board["thickness_mm"] != 1.2:
+        if board["thickness_mm"] not in SUPPORTED_THICKNESSES_MM:
+            choices = " or ".join(f"{t:g} mm" for t in SUPPORTED_THICKNESSES_MM)
             fail(
                 "board.thickness_mm",
-                "the packaged sourced profile currently supports nominal 1.2 mm only",
+                f"select a supported nominal thickness of {choices}",
             )
     parts = design["parts"]
     from .pad_correspondence import validate_declaration
@@ -1219,8 +1229,12 @@ def current_problems(design, nets, footprints, decoupling, fields, fail):
     if not isinstance(currents, dict):
         fail("currents", "supply an object mapping declared net names to {current_ma}")
         return
-    profile = load(FAB_PROFILE)
-    copper = profile["stackup"]["layers"]
+    thickness = design["board"]["thickness_mm"]
+    if thickness not in SUPPORTED_THICKNESSES_MM:
+        # The board error is already reported. Still validate each declaration.
+        profile = None
+    else:
+        profile = load(FAB_PROFILES[thickness][0])
     pairs = design.get("diff_pairs") if isinstance(design.get("diff_pairs"), list) else []
     members = {pair[key]: i for i, pair in enumerate(pairs) if isinstance(pair, dict)
                for key in ("positive", "negative") if isinstance(pair.get(key), str)}
@@ -1243,8 +1257,10 @@ def current_problems(design, nets, footprints, decoupling, fields, fail):
             if not number(value) or not 0 < value <= 30000:
                 fail(path + ".current_ma", "supply the continuous current in mA as a positive number "
                      "of at most 30000, the range of the IPC-2152 fit")
-            else:
-                widths[net] = current_minimum_mm(value, copper)
+            elif profile is not None:
+                widths[net] = current_minimum_mm(value, profile["stackup"]["layers"])
+    if profile is None:
+        return
     basis = current_basis(profile)
     from .design_geometry import land_width
 
@@ -1280,7 +1296,7 @@ def current_reach_advisories(design, footprints):
     reference to its parsed footprint; design is a validated statement."""
     from .design_geometry import track_access_width
 
-    profile = load(FAB_PROFILE)
+    profile = load(FAB_PROFILES[design["board"]["thickness_mm"]][0])
     clearance = next(limit["value"] for limit in profile["limits"]
                      if limit.get("key") == "min_clearance_mm" and limit.get("tier") == "minimum")
     advisories = []

@@ -35,7 +35,7 @@ Unknown fields are refused.
 | `name` | Short project identifier, also used for native filenames. |
 | `requirement_prefix` | 1–16 uppercase ASCII letters/digits, beginning with a letter; used for generated source requirement IDs. |
 | `intent` | One paragraph describing the design and its limits. |
-| `board` | `width_mm`, `height_mm`, `thickness_mm`, `copper_layers`, `max_component_height_mm`. |
+| `board` | `width_mm`, `height_mm`, `thickness_mm` (1.2 or 1.6), `copper_layers` (2), `max_component_height_mm`. |
 | `assembly` | Omit for supplier capture. Use `"hand"` to specify parts by value and footprint for [hand assembly](#hand-assembly). |
 | `parts` | Object keyed by reference. Each part has `value`, `lib_id`, `footprint`, `group` and optional `connector: {rows, columns}` and `thickness_fit`. Supplier capture also requires `lcsc` and accepts `datasheet: {url, sha256}` (see [Datasheet sources](#datasheet-sources)) and `cpl_registration` (below). Surface mount or through hole comes from the native footprint attribute. |
 | `nets` | Object mapping each net name to a list of `REF.PIN` strings. Names have no native `/` prefix. Each net needs at least two physical terminals. |
@@ -383,9 +383,26 @@ Compilation adds no `board-text-fab` gate. Existing stock-footprint artwork's
 own dimensions and clearances are not graded by this feature; it remains an
 obstacle to the new labels. Other existing package checks still run.
 
-The initial sourced fab template supports conventional FR-4, two copper layers,
-1 oz outer copper and nominal 1.2 mm thickness. Other layer counts and nominal
-thicknesses are refused explicitly. Multi-unit symbols and custom pads are also
+Set `board.thickness_mm` to the nominal thickness required by the parts.
+The compiler selects a JLCPCB profile for conventional FR-4 with two 1 oz
+copper layers and a routed edge. It refuses other thicknesses and layer counts.
+
+| Nominal board | Finished range at ±10% | Nominal KiCad core | Source checked (UTC) |
+| --- | --- | --- | --- |
+| 1.2 mm | 1.08–1.32 mm | 1.13 mm | 2026-11-04 |
+| 1.6 mm | 1.44–1.76 mm | 1.53 mm | 2026-12-30 |
+
+The [JLCPCB capabilities table](https://jlcpcb.com/capabilities/pcb-capabilities)
+gives the finished thickness tolerance. The compiler subtracts two nominal
+35 µm copper layers from the selected thickness for the KiCad core, using
+[JLCPCB's copper weight guide](https://jlcpcb.com/help/article/jlcpcb-copper-weight).
+The supplier profile leaves the physical core thickness unspecified.
+Each bundle includes the selected profile and its source transcription in
+`inputs/fab-profile.json` and `inputs/fab-sources/selected-facts.txt`.
+Through-hole fit declarations are checked against the nominal board.
+Check part limits across the finished range before ordering.
+
+Multi-unit symbols and custom pads are also
 outside this compiler's current subset. Symbol and footprint pad-number sets
 must agree. Repeated physical lands with one number are allowed in that set,
 but a repeated-number **decoupling endpoint** is refused: the compiler cannot yet

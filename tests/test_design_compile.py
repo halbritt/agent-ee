@@ -866,6 +866,49 @@ class DesignCompileTests(unittest.TestCase):
                 self.assertIn(capture["sha256"], facts)
                 self.assertIn(capture["captured_at"], facts)
 
+    def test_selected_nominal_thickness_binds_matching_source_core_and_rules(self):
+        self.design["currents"] = {"SIGNAL": {"current_ma": 1000}}
+        for nominal, core, limits in ((1.2, 1.13, "1.08 to 1.32"), (1.6, 1.53, "1.44 to 1.76")):
+            with self.subTest(nominal=nominal):
+                self.design["board"]["thickness_mm"] = nominal
+                self.compile(str(nominal))
+                inputs = self.root / str(nominal) / "inputs"
+                profile = json.loads((inputs / "fab-profile.json").read_bytes())
+                envelope = json.loads((inputs / "envelope.json").read_bytes())
+                self.assertEqual(envelope["fab_profile"]["sha256"], digest(inputs / "fab-profile.json"))
+                self.assertIn(f"nominal {nominal} mm thick", (inputs / "spec.md").read_text())
+                stack = envelope["stackup"]
+                self.assertEqual(stack["thickness_basis"], "nominal-design")
+                self.assertEqual(stack["thickness_mm"], nominal)
+                self.assertEqual([layer["thickness_mm"] for layer in stack["layers"]], [0.035, core, 0.035])
+                supplier = profile["stackup"]
+                self.assertEqual(supplier["nominal_thickness_mm"], nominal)
+                self.assertIsNone(supplier["thickness_mm"])
+                self.assertIsNone(supplier["layers"][1]["thickness_mm"])
+                self.assertIn(f"nominal {nominal} mm / finished thickness: {limits} mm", supplier["source"]["quote"])
+                tolerance = profile["finished_thickness_tolerance"]
+                self.assertEqual(tolerance["percent"], 10)
+                facts = inputs / "fab-sources/selected-facts.txt"
+                for item in [supplier, tolerance, *profile["limits"]]:
+                    source = item["source"]
+                    self.assertEqual(source["as_of"], profile["as_of"])
+                    self.assertEqual(source["sha256"], digest(facts))
+                    self.assertIn(source["quote"], facts.read_text())
+        # Only the dielectric changes. The supplier clearances, via sizes,
+        # conditioned PTH rule and current-derived width must all stay intact.
+        for suffix in ("kicad_pro", "kicad_dru"):
+            project = f"inputs/project/owned.{suffix}"
+            self.assertEqual((self.root / "1.2" / project).read_bytes(),
+                             (self.root / "1.6" / project).read_bytes())
+
+    def test_thickness_must_exactly_select_a_packaged_profile(self):
+        for thickness in (1, 1.200001, 1.4, 1.600001, 2.0, "1.6", True, [1.6]):
+            with self.subTest(thickness=thickness):
+                self.design["board"]["thickness_mm"] = thickness
+                with self.assertRaisesRegex(DesignError, "board.thickness_mm"):
+                    self.compile()
+                self.assertFalse((self.root / "bundle").exists())
+
     def test_gate_policy_pins_stock_age_connector_tolerance_values_and_native_ground(
         self,
     ):
@@ -2081,6 +2124,17 @@ class ThtThicknessFitCompileTests(unittest.TestCase):
         out = self.root / "out"
         with self.assertRaisesRegex(DesignError, "parts.R1.thickness_fit: board nominal 1.2 mm exceeds maximum solderable thickness 1 mm"):
             compile_design(d, self.captures, out)
+
+    def test_thicker_stack_still_requires_a_solderable_tail(self):
+        self.design["board"]["thickness_mm"] = 1.6
+        self.design["parts"]["R1"]["thickness_fit"] = {
+            "recommended_mm": 1.6,
+            "recommended_source": {"class": "manufacturer", "citation": "Drawing specifies 1.6 mm PCB"},
+            "tail_length_mm": 2,
+            "fillet_margin_mm": 0.5,
+        }
+        with self.assertRaisesRegex(DesignError, "board nominal 1.6 mm exceeds maximum solderable thickness 1.5 mm"):
+            compile_design(self.design, self.captures, self.root / "out")
 
     def test_design_validates_thickness_fit(self):
         from agent_ee.design import validate
