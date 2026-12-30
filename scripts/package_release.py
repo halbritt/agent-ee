@@ -37,7 +37,10 @@ def git(*args):
 
 
 def release_files():
-    names = git('ls-files', '-z', '--', *SOURCES, ':(exclude)crates/kicad-route/fixtures/').strip('\0').split('\0')
+    # Leave the synthetic boards and the KiCad utilities used only in their
+    # tests with the source checkout. The runtime bridge lives under tools/.
+    names = git('ls-files', '-z', '--', *SOURCES, ':(exclude)crates/kicad-route/fixtures/',
+                ':(exclude)crates/kicad-route/src/').strip('\0').split('\0')
     inv = json.loads((ROOT / 'docs/file-origins.json').read_bytes())
     assigned, _ = check_origins.classify(inv, names)
     for name in names:

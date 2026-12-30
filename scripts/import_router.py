@@ -22,6 +22,10 @@ PATHS = (
     'fixtures/group_matching', 'fixtures/inter_pair_matching', 'fixtures/pair_impedance',
     'fixtures/pair_stripline', 'fixtures/route_demo/route_demo.kicad_pcb',
     'fixtures/route_demo/route_demo.kicad_pro', 'fixtures/route_demo/route_demo.kicad_dru',
+    # KiCad test utilities. The length-group and pour tests call these scripts
+    # directly to rename nets and independently measure the saved copper.
+    'src/kicad_route/kicad/rename_nets.py', 'src/kicad_route/kicad/pour.py',
+    'src/kicad_route/kicad/facts.py',
 )
 
 

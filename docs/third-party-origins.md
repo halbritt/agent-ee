@@ -266,7 +266,8 @@ Rust engines have separate Cargo lockfiles. Each application download includes
 the compiled engines, the upstream MIT notices and `RUST-NOTICES.txt`.
 
 The source tree includes synthetic [routing tests](../crates/kicad-route/fixtures/)
-from the same revision. The portable and Debian packages omit these projects.
+and three [KiCad utilities](../crates/kicad-route/src/kicad_route/kicad/)
+from the same revision. The portable and Debian packages omit both.
 The [KiCad Libraries authors](https://gitlab.com/kicad/libraries/kicad-footprints)
 provide the following footprints under [CC BY-SA 4.0 with the KiCad design-use exception](../crates/kicad-route/fixtures/bus_routing/Connector_PinHeader_2.54mm.pretty/LICENSE.md).
 The library files retain these terms.

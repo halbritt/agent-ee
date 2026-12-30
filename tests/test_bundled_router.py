@@ -59,6 +59,8 @@ class BundledRouter(unittest.TestCase):
             for suffix in ('.kicad_pcb', '.kicad_pro', '.kicad_dru'):
                 with self.subTest(project=name, suffix=suffix):
                     self.assertTrue(board.with_suffix(suffix).is_file())
+        for utility in ('rename_nets.py', 'pour.py', 'facts.py'):
+            self.assertTrue((ROUTER / 'src/kicad_route/kicad' / utility).is_file(), utility)
 
     def test_no_checkout_or_legacy_python_required(self):
         (self.base / 'kicad-route').mkdir()
