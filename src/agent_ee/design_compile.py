@@ -1192,9 +1192,12 @@ def requirements(design, root, record, suppliers):
         envelope="envelope.json",
         **model_params,
     )
+    # The native DRC already checks the final planes. Refer both obligations
+    # to that same run when no separate decoupling checks are specified.
+    drc = check("drc", "drc", plane_plans=[blob(root, "planes.json")])
     rows = [
         req("NATIVE-1", [check("erc", "erc")]),
-        req("NATIVE-2", [check("drc", "drc", plane_plans=[blob(root, "planes.json")])]),
+        req("NATIVE-2", [drc]),
         req(
             "NATIVE-3",
             [
@@ -1303,18 +1306,18 @@ def requirements(design, root, record, suppliers):
             "MECH-3",
             (
                 [
-                check(
-                    "locality",
-                    "placement",
-                    criterion="electrical-locality/1",
-                    drc_check="drc",
-                    locality="electrical-locality.json",
-                ),
-                check('decoupling-loops', 'decoupling_loops', contract='local-decoupling.json',
-                      generation='project/local-decoupling-generation.json'),
-            ]
-            if design["decoupling"]
-            else [check("plane-drc", "drc", plane_plans=[blob(root, "planes.json")])]
+                    check(
+                        "locality",
+                        "placement",
+                        criterion="electrical-locality/1",
+                        drc_check="drc",
+                        locality="electrical-locality.json",
+                    ),
+                    check("decoupling-loops", "decoupling_loops", contract="local-decoupling.json",
+                          generation="project/local-decoupling-generation.json"),
+                ]
+                if design["decoupling"]
+                else [drc]
             )
             + (
                 [check("kelvin-routing", "kelvin_routing", declaration="placement-kelvin.json")]

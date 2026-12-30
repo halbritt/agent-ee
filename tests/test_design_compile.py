@@ -393,6 +393,12 @@ class DesignCompileTests(unittest.TestCase):
         scope['checks'].pop(0)
         m = json.loads((inputs / "requirement-map.json").read_text())
         rows = m["requirements"]
+        # Both obligations name the same plane-aware DRC. It runs just once.
+        native = next(r for r in rows if r["id"] == "TEST-NATIVE-2")
+        planes = next(r for r in rows if r["id"] == "TEST-MECH-3")
+        self.assertEqual(native["checks"], planes["checks"])
+        self.assertEqual(native["checks"], [c for c in scope["checks"] if c["kind"] == "drc"])
+        self.assertEqual(native["checks"][0]["params"]["plane_plans"][0]["path"], "planes.json")
         functional = next(r for r in rows if r["id"] == "TEST-FUNC-1")
         self.assertEqual({c["kind"] for c in functional["checks"]}, {"topology_rules"})
         delivery = rows[-1]["checks"]
