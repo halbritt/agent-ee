@@ -615,6 +615,30 @@ def receipt_targets(argv):
     return targets
 
 
+def _partition_routes(board, raw):
+    """Pair direct board routes by UUID after the global uniqueness check.
+
+    The router appends tracks at the end of a board. KiCad sorts them and
+    writes them before zones, groups and embedded data. Keep every route's
+    raw tokens, including unknown children. Count all other records as
+    barriers so a route cannot trade places with unrecognized board syntax.
+    """
+    routes, rest, raw_rest = {}, [], []
+    barriers = 0
+    for node, tokens in zip(board, raw):
+        kind = node[0] if isinstance(node, list) and node and isinstance(node[0], str) else None
+        if kind in ('segment', 'arc', 'via'):
+            uid = children(node, 'uuid')
+            if uid:
+                routes[kind, uid[0][1]] = (barriers, tokens)
+                continue
+        if kind not in ('zone', 'group', 'generated', 'embedded_fonts', 'embedded_files'):
+            barriers += 1
+        rest.append(node)
+        raw_rest.append(tokens)
+    return routes, rest, raw_rest
+
+
 def write_scope(before, after, targets=None, field_poses=None, artwork_policy=None, text_sizes=None, source_project=None):
     """Compare every saved token except allowed silk translations; unknowns refuse.
 
@@ -649,6 +673,11 @@ def write_scope(before, after, targets=None, field_poses=None, artwork_policy=No
         _writer_escapes(data, raw)
     moves = []
     def sibling_pairs(b, a, rb, ra, scope):
+        if scope == 'board':
+            original, b, rb = _partition_routes(b, rb)
+            saved, a, ra = _partition_routes(a, ra)
+            if original != saved:
+                raise ValueError('non-silk board token changed in routed copper or its position')
         kinds = ({'footprint'} | {k for k in GRAPHICS if k.startswith('gr_')}
                  if scope == 'board' else
                  {'property'} | {k for k in GRAPHICS if k.startswith('fp_')})

@@ -386,6 +386,14 @@ value or a
 malformed movable-field declaration refuses with `ValueError`, never an untyped
 error or a silent skip (AGENTEE-364).
 
+The router can append new tracks at the end of the board. KiCad sorts them
+on save and writes them ahead of zones, groups and embedded data. The artwork
+check pairs board-level segments, arcs and vias by kind and UUID across those
+records. It requires the same raw tokens for each route, including the exact
+coordinates, widths, drills, layer names, nets and any unknown children.
+Routes without a UUID stay in place. A route cannot move across unknown
+board syntax. The other board records keep their existing ordering checks.
+
 Escapes are compared exactly (AGENTEE-434). Every unchanged node must keep its
 raw saved spelling, compared through the shared parser's `raw=True` mode, so a
 decoded-equal respelling (`"x\ny"` against a literal line break, `"F.Fab"`

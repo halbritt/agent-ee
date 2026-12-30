@@ -51,6 +51,35 @@ def reordered(data):
 
 
 class ArtworkSiblingOrderTests(unittest.TestCase):
+    def test_board_route_order_after_a_native_save(self):
+        via = f'(via (at 1 2) (size 0.5) (drill 0.25) (net "A") (uuid "{F.uid(71)}"))'
+        arc = (f'(arc (start 0 1) (mid 0.5 1.5) (end 1 2) (layer "F.Cu") '
+               f'(width 0.25) (net "A") (uuid "{F.uid(72)}"))')
+        track = (f'(segment (start 1 2) (end 2 3) (width 0.25) (layer "B.Cu") (net "A") '
+                 f'(unknown_attribute keep) (uuid "{F.uid(73)}"))')
+        zone = f'(zone (net "A") (layer "F.Cu") (uuid "{F.uid(74)}"))'
+        fonts = '(embedded_fonts no)'
+        def board(*records):
+            return ('(kicad_pcb ' + ' '.join(records) + ')').encode()
+        routed = board(via, zone, fonts, track, arc)
+        saved = board(arc, track, via, zone, fonts)
+        for a, b in ((routed, saved), (saved, routed)):
+            self.assertEqual(art.write_scope(a, b)['moved_identities'], [])
+        for old, new in (
+                ('(drill 0.25)', '(drill 0.3)'), ('(mid 0.5', '(mid 0.6'), ('(end 2 3)', '(end 3 3)'),
+                ('(layer "B.Cu")', '(layer "F.Cu")'), ('(net "A")', '(net "B")'),
+                ('(width 0.25)', '(width 0.250)'), ('keep', 'changed'), (F.uid(73), F.uid(75)),
+                (F.uid(73), F.uid(72)), (track, ''), (fonts, '(embedded_fonts yes)')):
+            edited = saved.replace(old.encode(), new.encode(), 1)
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                art.write_scope(routed, edited)
+        # Unknown siblings, unkeyed routes and footprint contents stay positional.
+        for anchor in ('(future_token 1)', '(segment (start 0 0))', '(footprint "X" (at 0 1))'):
+            with self.subTest(anchor=anchor), self.assertRaises(ValueError):
+                art.write_scope(board(anchor, via), board(via, anchor))
+        with self.assertRaises(ValueError):
+            art.write_scope(routed, board(arc, track, via, fonts, zone))
+
     def test_known_siblings_reorder_without_widening_translation_targets(self):
         before = article()
         self.assertEqual(art.write_scope(before, reordered(before))['moved_identities'], [])
