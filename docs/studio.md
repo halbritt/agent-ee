@@ -106,7 +106,7 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `gerbers.zip` | Inspect the actual copper, mask, silkscreen, outline and drills in a Gerber viewer. |
 | `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |
 | `all-files.zip` | Save the individual downloads together. Keep this archive private and share only the manufacturing files your supplier asks for. |
-| `assembly.html` | For hand assembly, choose **Parts → Hand assembly guide**. Open the downloaded file offline or print it. Each row maps one component to the front view, even for parts mounted on the bottom. |
+| `assembly.html` | Choose **Parts → Hand assembly guide**. Open the downloaded file offline or print it. Both maps look from the front, even for bottom parts. The cross marks the footprint origin. In the detail view, squares mark pads numbered 1. Check polarity against the part data. |
 
 ### Before ordering
 
