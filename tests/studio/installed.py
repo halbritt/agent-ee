@@ -262,8 +262,10 @@ def check_inspection(browser, output, data, *, transient):
     page.goto(report.resolve().as_uri())
     expect(page.locator('img')).to_have_count(6)
     expect(page.locator('main')).to_contain_text('Check results')
+    expect(page.locator('h3', has_text='Physical checks to plan')).to_be_visible()
     if transient:
         expect(page.locator('main')).to_contain_text('Simulated step response')
+        expect(page.locator('figcaption', has_text='ngspice')).to_contain_text('unloaded')
     else:
         expect(page.locator('main')).not_to_contain_text('Simulated step response')
     assert page.locator('img').evaluate_all(

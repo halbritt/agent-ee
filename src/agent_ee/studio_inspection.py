@@ -39,7 +39,7 @@ def _transient(response):
 <g fill="#324f57" font-size="16" text-anchor="end">
 <text x="76" y="27">{high:.3g} V</text><text x="76" y="139">{low:.3g} V</text>
 <text x="85" y="160" text-anchor="start">{start:g} ms</text><text x="645" y="160">{stop:.5g} ms</text></g>
-</svg><figcaption>ngspice · {response['step_v']:g} V step · {readings}</figcaption></figure>"""
+</svg><figcaption>ngspice · unloaded · {response['step_v']:g} V step · {readings}</figcaption></figure>"""
 
 
 def _table(headings, entries, *, checks=False):
@@ -99,7 +99,7 @@ def render(out, job, board, *, accepted, assembly_note, physical_note, display_n
 {drawings}
 <section>{heading}<h2>Check results</h2>{checks}
 {'<h3>Parts</h3>' + parts if parts else ''}
-<h3>Before ordering</h3><p>{escape(physical_note)} Recheck any edits in KiCad.</p>
+<h3>Physical checks to plan</h3><p>{escape(physical_note)} Recheck any edits in KiCad.</p>
 {'<ul>' + actions + '</ul>' if actions else ''}
 <details><summary>Full inspection notes and limitations</summary><pre>{notes}</pre></details>
 </section></main></body></html>"""
