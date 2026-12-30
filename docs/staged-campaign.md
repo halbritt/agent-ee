@@ -59,8 +59,13 @@ Changing it requires a new baseline and fresh qualification.
 ## Gate evidence
 
 Before a stage check, a networkless sandbox reads its captured native subject.
-Schematic subjects require successful KiCad XML netlist export; board subjects
-require successful pcbnew loading. The native inventory must agree with the
+Schematic subjects require successful KiCad XML netlist export. Checks in the
+same stage of one run can share that export when every required symbol was
+present and the captured input files and baseline still match. Each check
+retains the original export and execution log in its own directory and
+evaluates its own prerequisites. Failed exports and missing symbols are
+checked again. Board subjects require successful pcbnew loading.
+The native inventory must agree with the
 bounded text reader before an absence witness can be produced. The probe retains
 its native observation and, for schematics, the raw XML netlist. Public verification
 requires successful probe execution and checks these observations against the

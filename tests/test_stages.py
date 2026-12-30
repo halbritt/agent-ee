@@ -378,6 +378,80 @@ class NativeHashPresenceTests(unittest.TestCase):
 from toolchain import toolchain_test
 
 
+class SchematicReadTests(unittest.TestCase):
+    """Share the KiCad export, never the verdict or a writable directory."""
+
+    def review(self, *, after_first=None, first=None):
+        import tempfile
+        import time
+        from pathlib import Path
+        from unittest.mock import patch
+        from agent_ee import checks, native_run
+        from agent_ee.requirement_map import input_inventory
+        from agent_ee.storage import write_json
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        inputs = root / 'inputs'
+        inputs.mkdir()
+        for name in ('board.kicad_sch', 'child.kicad_sch', 'board.kicad_pro'):
+            (inputs / name).write_text(name)
+        subject = dict(kind='symbols', path='board.kicad_sch', references=['R1'])
+        scope = dict(schema='agent-ee.scope/2', schematic=subject['path'],
+                     stages=dict(schema='agent-ee.stages/1', order=['verification'],
+                                 subjects={'verification': subject}, finding_retry_limit=3),
+                     checks=[dict(id=k, kind='erc', stage='verification') for k in ('first', 'second')])
+        write_json(root / 'candidate.json', dict(scope=scope, files=input_inventory(inputs), candidate_id='candidate'))
+        write_json(root / 'baseline.json', dict(baseline_id='baseline'))
+        good = native_run.Outcome(files={'references.json': b'["R1"]', 'native-netlist.xml': b'<export/>',
+                                         'native-observation.json': b'{"native_references":["R1"]}'})
+        reader = native_run.Recorded(lambda call: first if first and len(reader.calls) == 1 else good)
+        cancel = native_run.Cancellation()
+
+        def check(ctx):
+            if ctx.cid == 'first' and after_first:
+                after_first(ctx)
+            ctx.result.update(execution='ok', outcome='pass', summary=ctx.cid)
+
+        with patch.dict(checks.CHECK_FUNCS, erc=check), native_run.using(reader):
+            results = checks.run_checks(root, time.monotonic() + 30, cancel=cancel)
+        return root / 'work', reader.calls, results
+
+    def test_one_export_per_run_preserves_original_launch_and_isolates_the_files(self):
+        def overwrite(ctx):
+            (ctx.work / 'stage-subject/native-netlist.xml').write_bytes(b'changed')
+        for _ in range(2):
+            work, calls, results = self.review(after_first=overwrite)
+            self.assertEqual([r['summary'] for r in results], ['first', 'second'])
+            self.assertEqual(len(calls), 1)
+            for name in ('stage-subject/execution.json', 'stage-subject.json', 'stage-subject/references.json'):
+                self.assertEqual((work / 'first' / name).read_bytes(), (work / 'second' / name).read_bytes())
+                self.assertFalse((work / 'first' / name).samefile(work / 'second' / name))
+            self.assertEqual((work / 'second/stage-subject/native-netlist.xml').read_bytes(), b'<export/>')
+
+    def test_changed_dependency_or_baseline_cannot_reuse_the_export(self):
+        for relative in ('inputs/child.kicad_sch', 'inputs/board.kicad_pro', 'inputs/new.file', 'baseline.json'):
+            with self.subTest(path=relative):
+                work, calls, results = self.review(after_first=lambda ctx: (ctx.run_dir / relative).write_text('{}'))
+                self.assertEqual(len(calls), 1)
+                self.assertEqual((results[1]['execution'], results[1]['outcome']), ('malformed', 'unknown'))
+                self.assertFalse((work / 'second/stage-subject.json').exists())
+
+    def test_failed_export_and_missing_symbol_are_retried(self):
+        from agent_ee.native_run import Outcome
+        for first in (Outcome(exit_code=1), Outcome(files={'references.json': b'[]',
+                                                            'native-netlist.xml': b'<export/>',
+                                                            'native-observation.json': b'{}'})):
+            _, calls, results = self.review(first=first)
+            self.assertEqual(len(calls), 2)
+            self.assertNotEqual(results[0]['outcome'], 'pass')
+            self.assertEqual(results[1]['summary'], 'second')
+
+    def test_cancel_still_interrupts_the_next_check(self):
+        _, calls, results = self.review(after_first=lambda ctx: ctx.cancel.cancel())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(results[1]['execution'], 'interrupted')
+
+
 class StageExecutionTests(unittest.TestCase):
     def setUp(self):
         import tempfile

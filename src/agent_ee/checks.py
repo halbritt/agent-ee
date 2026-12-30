@@ -107,7 +107,8 @@ class CheckError(Exception):
 class Ctx:
     """One check's run context: sandbox invocation, evidence, result record."""
 
-    def __init__(self, run_dir, manifest, spec, deadline, *, context=None, params=None, cancel=None):
+    def __init__(self, run_dir, manifest, spec, deadline, *, context=None, params=None, cancel=None,
+                 symbol_exports=None):
         self.run_dir = Path(run_dir)
         self.manifest = manifest
         self.scope = manifest["scope"]
@@ -116,6 +117,7 @@ class Ctx:
         self.params = spec.get("params", {}) if params is None else params
         self.deadline = deadline
         self.cancel = cancel
+        self.symbol_exports = symbol_exports
         self.context = {} if context is None else context
         self.inputs = self.run_dir / "inputs"
         self.work = self.run_dir / "work" / self.cid
@@ -1227,6 +1229,9 @@ def run_checks(run_dir, deadline, *, cancel=None, **context):
     scope = manifest["scope"]
     (run_dir / "checks").mkdir(exist_ok=True)
     results, seen = [], set()
+    # A stage may check the same captured schematic dozens of times. Keep
+    # its successful KiCad export local to this invocation, never on a job.
+    symbol_exports = {}
     for index, spec in enumerate(scope.get("checks", [])):
         cid = spec.get("id")
         if not isinstance(cid, str) or not SAFE_ID.match(cid) or cid in seen:
@@ -1239,7 +1244,8 @@ def run_checks(run_dir, deadline, *, cancel=None, **context):
             continue
         seen.add(cid)
         registration = registry.execution(spec.get('kind'))
-        ctx = Ctx(run_dir, manifest, spec, deadline, context=registration.context_values(context), cancel=cancel)
+        ctx = Ctx(run_dir, manifest, spec, deadline, context=registration.context_values(context), cancel=cancel,
+                  symbol_exports=symbol_exports)
         func = CHECK_FUNCS.get(spec.get("kind"))
         try:
             if all(requirement(ctx, results) for requirement in registration.early_prerequisites):
