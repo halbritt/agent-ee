@@ -123,6 +123,19 @@ class Fixture:
         return self.get(key)
 
 
+class FixtureHandler(studio_http.Handler):
+    """Provide same-origin paths for the runner to open a build's hash route."""
+
+    def do_GET(self):
+        key = {"/fixture/timer": "4" * 32, "/fixture/brief": "5" * 32}.get(self.path)
+        if key is None:
+            return super().do_GET()
+        self.send_response(302)
+        self.send_header("Location", f"/fixture/#build/{key}")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, type=int)
@@ -131,6 +144,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="studio-ui-") as root:
         with studio_http.serve(Fixture(Path(root)), args.port) as server:
             server.prefix = "/fixture/"
+            server.RequestHandlerClass = FixtureHandler
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             server.serve_forever()
 

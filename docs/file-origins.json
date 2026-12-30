@@ -2314,13 +2314,14 @@
         "src/agent_ee/studio_assembly.py",
         "src/agent_ee/studio_assets/agent-ee.svg",
         "src/agent_ee/studio_assets/index.html",
+        "src/agent_ee/studio_inspection.py",
         "src/agent_ee/viewer_assets/index.html"
       ],
       "kind": "owned-source",
       "origins": [
         "AE"
       ],
-      "reviewed": "Original HTML, hand assembly template and circuit trace icon for Studio and the local viewer. The shared third-party runtime lives separately in viewer_assets/vendor/ under origin T14."
+      "reviewed": "Original HTML, offline inspection and hand assembly templates, and circuit trace icon for Studio and the local viewer. The shared third-party runtime lives separately in viewer_assets/vendor/ under origin T14."
     },
     {
       "paths": [

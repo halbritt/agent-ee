@@ -59,19 +59,19 @@ surfaces:
   progress:
     states:
       net:
-        route: '/fixture/#build/44444444444444444444444444444444'
+        route: /fixture/timer
         actions:
           - {type: fill, selector: '#declared-search', value: 'timing'}
           - {type: click, selector: '#declared-options [data-net="TIMING"]'}
         ready: '#declared-detail [data-part="C1"]'
       component:
-        route: '/fixture/#build/44444444444444444444444444444444'
+        route: /fixture/timer
         actions:
           - {type: click, selector: '#declared-options [data-net="OUTPUT"]'}
           - {type: click, selector: '#declared-detail [data-part="U1"]'}
         ready: '#declared-detail [data-net="CONTROL"]'
       brief:
-        route: '/fixture/#build/55555555555555555555555555555555'
+        route: /fixture/brief
         ready: '#submitted-brief'
   results:
     states:
