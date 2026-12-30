@@ -2561,3 +2561,54 @@ All 524 Rust engine tests and 44 agent-ee native integration tests passed
 at the final revision. The [illustrated board comparisons and experiment
 results](https://artifact.harm.org/aw1jac/router-round-two.html) show the
 route changes and the outcomes on the four remaining benchmark cases.
+
+## Studio's bundled router on the original six placements (2026-12-29)
+
+### Result in brief
+
+The bundled Rust router passed **three of six** designer-placed boards. The
+retained stock KRT results passed **two of six** when graded again with the
+same KiCad release. StickHub was the additional pass. Its 128 open connections
+fell to zero, with 68 vias, 504.16 mm of track and zero DRC errors. Stock's
+saved board had three opens and one new error.
+
+On the two boards both routers passed, the bundled router used 9 vias and
+2,533.27 mm of track. Stock used 50 vias and 2,683.29 mm. Flat Hierarchy still
+has two clearance errors. Each gap measures 0.2807 mm against the Wide
+class's 0.4000 mm minimum, on the same objects as in the original input.
+
+| Board | Input opens / errors | Bundled opens / errors | Bundled vias | Bundled track (mm) | Route time (s) | Stock opens / errors | Stock vias | Stock track (mm) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Complex Hierarchy | 87 / 0 | 0 / 0 | 0 | 1,033.12 | 9.8 | 0 / 0 | 16 | 1,104.13 |
+| Flat Hierarchy | 87 / 2 | 0 / 2 | 9 | 1,500.15 | 23.6 | 0 / 2 | 34 | 1,579.16 |
+| ESP-Prog | 46 / 1 | No board | — | — | 0.1 | 0 / 3 | 28 | 265.00 |
+| StickHub | 128 / 0 | 0 / 0 | 68 | 504.16 | 112.0 | 3 / 1 | 84 | 577.66 |
+| ESP32-DevKit-LiPo | 108 / 43 | No board | — | — | 11.9 | 12 / 46 | 135 | 1,089.45 |
+| Tigard | 290 / 48 | No board | — | — | 3.2 | Timeout | — | — |
+
+Fixed foreign copper encloses ESP-Prog pad U2-2. ESP32-DevKit-LiPo reached
+the expansion limit. Tigard reached the engine work limit. All three count
+as failures. No rules, placements or limits were adjusted for a board.
+
+### What was compared
+
+The portable agent-ee build at `20db9a9c` ran the imported kicad-route
+engine and KiCad bridge at `a55af6ed` with the standard native route
+settings and a 900 s deadline per board. The times above cover those
+routing operations on a busy shared host. Stock KRT `be713c55` was run
+previously with KiCad 10.0.8. Its archived output boards were rescored,
+so this run makes no speed comparison.
+
+For each cell we compared the routing input and companion rule files byte
+for byte. On all eight saved outputs we checked footprint positions, sides,
+angles and pad net assignments against the input. All matched. KiCad 10.0.9
+refilled zones and checked the boards against the original project rules.
+The table reports total errors. A benchmark pass requires zero opens and
+zero added errors by type. The bundled outputs also had 68, 66 and 94
+warnings respectively on Complex Hierarchy, Flat Hierarchy and StickHub.
+These were footprint library warnings and two silk-to-edge warnings on
+Flat Hierarchy.
+
+The comparison covers routing at the designer's original placements. It
+does not establish automatic placement quality, electrical correctness,
+manufacturing readiness or results on other designs.

@@ -72,7 +72,7 @@ The design compiler targets two copper layers and 1.2 mm nominal thickness. The 
 
 The [system acceptance report](docs/system-acceptance.md) describes a 17-part acquisition board built through the seven stages. Earlier [requirements benchmarks](docs/design-generate.md#benchmark) exposed omissions even in designs that passed their automated checks. Treat a model's interpretation as a proposal.
 
-In the [matched routing benchmark](docs/benchmarks/krt-matched-2026-11-09.md), the measured Rust router (`9cf7cd1`) and stock KiCadRoutingTools (`be713c55`) each passed two of six boards using their original placements. Rust used 10 vias across those two boards, compared with 50 for stock. Flat Hierarchy retained two source clearance errors. Those results concern the measured revisions. The current bundled router revision is recorded in [UPSTREAM](crates/kicad-route/UPSTREAM).
+In the [six-board routing benchmark](docs/benchmarks/krt-matched-2026-11-09.md#studios-bundled-router-on-the-original-six-placements-2026-12-29), the [bundled router](crates/kicad-route/UPSTREAM) passed three boards at their original placements. Archived stock KiCadRoutingTools outputs passed two when checked again with KiCad 10.0.9. Both passed Complex Hierarchy and Flat Hierarchy, with 9 vias in total for the bundled router and 50 for stock. Flat Hierarchy retained two clearance errors. The bundled router also closed all 128 open connections on StickHub with zero DRC errors.
 
 ## The review workflow
 
