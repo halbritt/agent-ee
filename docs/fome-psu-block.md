@@ -152,10 +152,10 @@ run could credit `psu-native` and `psu-interface`. Reviewers see
 Unknown kinds are kept as unsupported, unknown coverage. That is how the scope
 records claims that no agent-ee check can establish yet: datasheet facts
 (AGENTEE-18), active models (AGENTEE-19) and catalog ratings and identities
-(AGENTEE-27, AGENTEE-29, AGENTEE-61, AGENTEE-137). `input-filter` is unsupported
-because two PSU net names, `/CAN+` and `/CAN-`, collide after SPICE node
-sanitisation. Even without that collision, the sheet's active parts would keep
-it unsupported.
+(AGENTEE-27, AGENTEE-29, AGENTEE-61, AGENTEE-137). The recorded `input-filter`
+run stopped because `/CAN+` and `/CAN-` mapped to the same SPICE node name.
+The current deck builder assigns them distinct labels. The sheet's active
+parts still put it outside the supported passive circuit model.
 
 ```sh
 PYTHONPATH=src python3 -m agent_ee.cli review fixtures/fome-mc/psu/review.scope.json \

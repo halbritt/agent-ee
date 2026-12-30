@@ -908,6 +908,12 @@ def build_deck(conn, params):
     return _build_deck(conn, validate_sim_params(params))
 
 
+def _spice_literal(value):
+    """Keep compact deck values where exact, without rounding the requested stimulus."""
+    compact = format(value, "g")
+    return compact if float(compact) == value else repr(value)
+
+
 def _build_deck(conn, params):
     """Build from validated parameters, shared with measured-result generation."""
     step_v, stop_ms, wanted = params["step_v"], params["stop_ms"], params["measurements"]
@@ -921,8 +927,12 @@ def _build_deck(conn, params):
     nodes = {}
     for net in nets:
         nodes[net] = "0" if net == ground else sanitize_node(net)
-    if len(set(nodes.values())) != len(nodes):
-        raise CheckError("unsupported", "net names collide after SPICE node sanitisation")
+    # ngspice folds case and treats GND as node zero. If sanitising any
+    # name could merge nets, use a deterministic, disjoint namespace for
+    # the entire deck, including any existing nets named n1, n2, etc.
+    folded = {node.lower() for node in nodes.values()}
+    if len(folded) != len(nodes) or "gnd" in folded:
+        nodes = {net: "0" if net == ground else f"n{i}" for i, net in enumerate(sorted(nets), 1)}
 
     pins = {}
     for net, node_list in nets.items():
@@ -968,11 +978,11 @@ def _build_deck(conn, params):
 
     if not elements:
         raise CheckError("unsupported", "netlist contains no populated R/C/L elements to simulate")
-    lines.append(f"VSTEP {nodes[params['input_net']]} 0 PWL(0 0 1n {step_v:g})")
-    lines.append(f".tran {stop_ms / 1000.0:g}m {stop_ms:g}m")
+    lines.append(f"VSTEP {nodes[params['input_net']]} 0 PWL(0 0 1n {_spice_literal(step_v)})")
+    lines.append(f".tran {_spice_literal(stop_ms / 1000.0)}m {_spice_literal(stop_ms)}m")
     out_node = nodes[params["output_net"]]
     for meas in wanted:
-        lines.append(f".meas tran {meas['name']} FIND v({out_node}) AT={meas['at_ms']:g}m")
+        lines.append(f".meas tran {meas['name']} FIND v({out_node}) AT={_spice_literal(meas['at_ms'])}m")
     deck = ("* agent-ee rc_transient deck, generated from the native XML netlist\n"
             + "\n".join(lines) + "\n.end\n")
     return deck, elements, ignored, excluded_dnp, nodes, wanted

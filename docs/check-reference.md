@@ -944,8 +944,11 @@ must have a recognized native passive symbol class (`R`, `C`, `CP`, `L`,
 including supported underscore-suffixed forms), a matching R/C/L reference
 prefix, and exactly two connected pins. Unknown populated active devices are
 unsupported; they are not replaced with ideal guesses. At least one populated
-passive element is required. Net names map to sanitized SPICE names; collisions
-or unusable names are refused. The node map and native source UUIDs are retained.
+passive element is required. Net names map to sanitized SPICE names. If these
+names would collide after case folding or would map a signal to ground, the
+deck uses distinct numbered labels for every signal. Names without a usable
+letter or digit are refused. Check details retain the exact net-to-node map
+and native source UUIDs.
 
 Values are sent to ngspice in raw SPICE scalar notation. **`M` means milli;
 `Meg` means mega.** Embedded engineering notation such as `4k7` is unsupported.

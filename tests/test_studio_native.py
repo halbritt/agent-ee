@@ -15,15 +15,20 @@ class NativeStarterTests(unittest.TestCase):
     def test_transient_time_units_across_the_parameter_range(self):
         require_toolchain(native=True, tools=('ngspice',))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for r, c in ((100, 1), (1592, 100), (1_000_000, 1000)):
-            with self.subTest(ohms=r, nanofarads=c):
+        for r, c, source, output in ((100, 1, 'IN', 'OUT'), (1592, 100, 'IN', 'OUT'),
+                                     (1_000_000, 1000, 'IN', 'OUT'), (10_000, 100, '/SIG+', '/sig-'),
+                                     (2200, 100, 'IN', '/GND-')):
+            with self.subTest(ohms=r, nanofarads=c, source=source, output=output):
                 design = studio_intent.starter_design(dict(resistance_ohm=r, capacitance_nf=c))
                 components = {}
                 for ref, part in design['parts'].items():
                     lib, symbol = part['lib_id'].split(':')
                     components[ref] = dict(libsource=dict(lib=lib, part=symbol), value=part['value'], dnp=False)
-                params = dict(design['rc_transient'], ground_net=design['ground'])
-                deck, *_, wanted = checks.build_deck(dict(nets=design['nets'], components=components), params)
+                params = dict(design['rc_transient'], ground_net=design['ground'],
+                              input_net=source, output_net=output)
+                names = {'IN': source, 'OUT': output}
+                nets = {names.get(net, net): pins for net, pins in design['nets'].items()}
+                deck, *_, wanted = checks.build_deck(dict(nets=nets, components=components), params)
                 inputs, work = root / f'in-{r}', root / f'out-{r}'
                 inputs.mkdir()
                 (inputs / 'deck.cir').write_text(deck)

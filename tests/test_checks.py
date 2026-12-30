@@ -379,6 +379,33 @@ class DeckBuilderTest(unittest.TestCase):
         self.assertEqual(excluded_dnp, [])
         self.assertEqual(elements["R1"]["class"], "R")
 
+    def test_transient_deck_uses_requested_stimulus_and_sample_times(self):
+        step, stop, at = 1.000004, 5.000008, 1.0000019
+        deck, *_ = self.build(step_v=step, stop_ms=stop,
+                              measurements=[dict(name="vout", at_ms=at)])
+        self.assertIn(f"PWL(0 0 1n {step})", deck)
+        self.assertIn(f".tran {stop / 1000}m {stop}m", deck)
+        self.assertIn(f"FIND v(OUT) AT={at}m", deck)
+
+    def test_distinct_native_nets_cannot_share_a_simulator_node(self):
+        for pair in (('/SIG+', '/sig-'), ('/CAN+', '/CAN-'), ('/gNd-', '/OUT'),
+                     ('/0', '/OUT'), ('/IN', '/in')):
+            with self.subTest(names=pair):
+                conn = conn_fixture()
+                start, end = pair
+                conn['nets'] = {start: conn['nets']['/IN'], end: conn['nets']['/OUT'],
+                                'GND': conn['nets']['GND'], 'n1': []}
+                params = dict(input_net=start, output_net=end)
+                deck, _, _, _, nodes, _ = self.build(conn, **params)
+                self.assertEqual(nodes['GND'], '0')
+                names = {node.casefold() for node in nodes.values()}
+                self.assertNotIn('gnd', names)
+                self.assertEqual(len(names), len(conn['nets']))
+                self.assertIn(f"R1 {nodes[start]} {nodes[end]} 10k", deck)
+                self.assertIn(f"FIND v({nodes[end]})", deck)
+                conn['nets'] = dict(reversed(conn['nets'].items()))
+                self.assertEqual(self.build(conn, **params)[0], deck)
+
     def test_dnp_component_is_excluded_and_recorded(self):
         conn = conn_fixture(R9={"value": "120", "footprint": "", "dnp": True,
                                 "libsource": {"lib": "Device", "part": "R"},
