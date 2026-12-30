@@ -282,6 +282,23 @@ def check_inspection(browser, output, data, *, transient):
 def start_oscillator(page, output):
     page.locator('[data-mode="design"]').click()
     page.get_by_role('button', name='Try 555 oscillator').click()
+    for heading in ('Components', 'Connections'):
+        summary = page.locator('#design-info summary', has_text=heading)
+        summary.focus()
+        page.keyboard.press('Enter')
+        listing = page.locator('#design-info details[open] dl')
+        listing.wait_for()
+        page.keyboard.press('Tab')
+        expect(listing).to_be_focused()
+        page.keyboard.press('End')
+        page.wait_for_function("""() => {
+            const list = document.querySelector('#design-info details[open] dl');
+            return list.scrollTop > 0 && list.scrollHeight - list.clientHeight - list.scrollTop < 2;
+        }""")
+        expect(listing.locator('div').last).to_be_in_viewport()
+        summary.focus()
+        page.keyboard.press('Enter')
+        expect(listing).to_be_hidden()
     page.locator('#start').click(timeout=160000)
     search = page.locator('#declared-search')
     search.fill('output')

@@ -184,7 +184,9 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 .design-facts dd { font-size: 1.05rem; }
 .design-list { border-top: 1px solid var(--line); }
 .design-list summary { padding: 10px 0; color: var(--accent); cursor: pointer; font-weight: 600; font-size: .94rem; }
-.design-list dl, .design-list pre { max-height: 240px; overflow: auto; margin: 0 0 12px; }
+.design-list .item-count { margin-left: 8px; font: .86rem var(--mono); color: var(--muted); }
+.design-list dl, .design-list pre { max-height: 240px; overflow: auto; margin: 0 0 12px; padding: 4px 6px; }
+.design-list :is(dl, pre):focus-visible { outline-offset: -3px; border-radius: 5px; }
 .design-list dl > div { padding: 7px 2px; }
 .design-list dt { color: inherit; font-weight: 700; }
 .design-list dd { color: var(--muted); font-size: .9rem; font-weight: 400; }

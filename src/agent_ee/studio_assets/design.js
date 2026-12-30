@@ -24,10 +24,14 @@ export function designSummary(design) {
   for (const [heading, items] of [['Components', parts], ['Connections', nets]]) {
     if (!items.length) continue;
     const details = element('details', '', 'design-list');
-    details.append(element('summary', heading));
+    const summary = element('summary', heading);
+    summary.append(' ', element('span', items.length.toLocaleString(), 'item-count'));
+    details.append(summary);
     details.ontoggle = () => {
       if (!details.open || details.querySelector('dl')) return;
       const list = document.createElement('dl');
+      list.tabIndex = 0;
+      list.setAttribute('aria-label', heading);
       for (const [key, value] of items) {
         const row = document.createElement('div');
         const labels = items === parts ? [value?.value, value?.footprint] : Array.isArray(value) ? value : [];

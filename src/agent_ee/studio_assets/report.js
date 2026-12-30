@@ -445,7 +445,9 @@ function inputs(job, starter) {
       panel.append(element('p', 'Could not read the saved JSON.', 'warning'));
     }
     const raw = element('details', '', 'design-list');
-    raw.append(element('summary', 'Design JSON'), element('pre', job.design));
+    const payload = element('pre', job.design);
+    payload.tabIndex = 0;
+    raw.append(element('summary', 'Design JSON'), payload);
     panel.append(raw);
     return;
   }
