@@ -66,7 +66,7 @@ class StudioCase(unittest.TestCase):
         write_json(root / 'build/build-report.json', {'attempts': [{'stage': 'schematic'}]})
         tick()
         event({'stage': 'inspect'})
-        path = root / 'downloads/fab.zip'
+        path = root / studio_job.PENDING_DOWNLOADS / 'fab.zip'
         path.parent.mkdir()
         path.write_bytes(b'export')
         event({'output': {'files': [dict(file='fab.zip', bytes=6, group='fabrication', sha256=digest(path))]}})
@@ -241,6 +241,8 @@ class StudioCase(unittest.TestCase):
             self.assertEqual(job['stages'][-1]['state'], 'failed')
             self.assertIn('No space left', job['error'])
             self.assertNotIn('output', job)
+            self.assertFalse((self.root / job['id'] / 'downloads').exists())
+            self.assertFalse((self.root / job['id'] / studio_job.PENDING_DOWNLOADS).exists())
             self.assertEqual(studio.Workspace(self.root, None).get(job['id'])['state'], 'failed')
             with patch.object(studio_job, 'run_worker', self.fake), \
                     patch('sys.stdout', new_callable=StringIO) as out, \
@@ -249,6 +251,31 @@ class StudioCase(unittest.TestCase):
                 self.assertNotIn('--open', out.getvalue())
                 self.assertIn('Could not save project.json', err.getvalue())
                 self.assertIn('No space left', err.getvalue())
+
+    def test_unfinished_downloads_stay_private_on_failure_or_cancellation(self):
+        for reason in ('cancel', 'zip error', 'missing folder'):
+            with self.subTest(reason=reason):
+                def stop(root, inputs, author, cancel, event, tick):
+                    result = self.fake(root, inputs, author, cancel, event, tick)
+                    pending = root / studio_job.PENDING_DOWNLOADS
+                    self.assertFalse((root / 'downloads').exists())
+                    if reason == 'cancel':
+                        cancel.cancel()
+                    elif reason == 'zip error':
+                        raise OSError('disk full while writing ZIP')
+                    else:
+                        (pending / 'fab.zip').unlink()
+                        pending.rmdir()
+                    return result
+                job = self.start_job(stop)
+                folder = self.root / job['id']
+                self.assertEqual(job['state'], 'cancelled' if reason == 'cancel' else 'failed')
+                self.assertEqual(json.loads((folder / 'project.json').read_text())['state'], job['state'])
+                self.assertNotIn('output', job)
+                self.assertFalse((folder / 'downloads').exists())
+                self.assertFalse((folder / studio_job.PENDING_DOWNLOADS).exists())
+                if reason == 'missing folder':
+                    self.assertIn('publish downloads', job['error'])
 
     def test_open_a_moved_cli_run_read_only_and_recheck_its_downloads(self):
         outside = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'Moved CLI build'
@@ -308,8 +335,8 @@ class StudioCase(unittest.TestCase):
                     reason='ERC failed', completed=[{'stage': 'schematic'}])), \
                 patch('agent_ee.studio_outputs.collect_outputs', return_value={
                     'files': [{'file': 'fab.zip', 'group': 'fabrication', 'bytes': 0}], 'views': {}}):
-            (self.root / 'downloads').mkdir()
-            (self.root / 'downloads/fab.zip').touch()
+            (self.root / studio_job.PENDING_DOWNLOADS).mkdir()
+            (self.root / studio_job.PENDING_DOWNLOADS / 'fab.zip').touch()
             with self.assertRaisesRegex(ValueError, 'ERC failed.*incomplete design'):
                 studio_job.build(self.root, REQUEST, author=None, on_inspect=self.fail)
 
@@ -340,15 +367,16 @@ class StudioCase(unittest.TestCase):
         write_json(attempt / 'provenance.json', dict(trace=[dict(field='intent', quote=quote)], untraced=[],
                                                     agent_selected=['Hand assembly']))
         write_json(run / 'build-report.json', dict(accepted=True, status='accepted', completed=[{'stage': 'schematic'}]))
-        (self.root / 'downloads').mkdir()
-        (self.root / 'downloads/kicad-project.zip').write_bytes(b'zip')
+        pending = self.root / studio_job.PENDING_DOWNLOADS
+        pending.mkdir()
+        (pending / 'kicad-project.zip').write_bytes(b'zip')
         draft = dict(files=[dict(file='kicad-project.zip', bytes=3, group='project')], views={})
         with patch.object(studio_job.design_generate, 'generate', return_value={
                 'status': 'accepted', 'accepted': True, 'selected_attempt': 1}), \
                 patch('agent_ee.studio_outputs.collect_outputs', return_value=draft) as exporter:
             result = studio_job.build(self.root, dict(mode='prose', name='Draft board', requirements=quote),
                                       author=studio_job.DEFAULT_AUTHOR, on_inspect=self.fail)
-        exporter.assert_called_once_with(run, self.root / 'downloads', allow_fabrication=False, progress=None,
+        exporter.assert_called_once_with(run, pending, allow_fabrication=False, progress=None,
                                          display_name='Draft board')
         self.assertIn('unresolved', result['error'])
         self.assertTrue(result['output']['intent']['requirements'][0]['unresolved'])
@@ -356,7 +384,7 @@ class StudioCase(unittest.TestCase):
                               ['kicad-project.zip', 'design.json', 'requirements.txt', 'intent.json'])
 
     def test_all_files_contains_only_the_approved_studio_downloads(self):
-        folder = self.root / 'downloads'
+        folder = self.root / studio_job.PENDING_DOWNLOADS
         folder.mkdir()
         (self.root / 'design.json').write_text('{"assembly":"hand"}')
         (self.root / 'build.log').write_text('test internal trace')

@@ -20,6 +20,7 @@ from .storage import digest, read_json, write_json
 
 DEFAULT_AUTHOR = 'codex:gpt-6.2-sol:high'
 DEADLINE_S = 3600
+PENDING_DOWNLOADS = '.pending-downloads'
 LABELS = {
     'intent': 'Design intent',
     'requirements': 'Requirements',
@@ -107,7 +108,9 @@ def _build_versions(author):
 def _artifacts(root, run, accepted, intent=None, *, progress=None, display_name=None):
     from .studio_outputs import collect_outputs
 
-    folder = root / 'downloads'
+    # The supervising job publishes this directory only after the worker
+    # finishes the entire export and the project can be saved.
+    folder = root / PENDING_DOWNLOADS
     output = collect_outputs(run, folder, allow_fabrication=accepted, progress=progress, display_name=display_name)
     if progress:
         progress('Preparing downloads')

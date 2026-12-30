@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import sys
 import tempfile
 import threading
@@ -289,17 +290,33 @@ class Job:
                     self.stage['state'] = 'complete'
                 if 'output' in result:
                     self.data['output'] = result['output']
+            pending = self.root / studio_job.PENDING_DOWNLOADS
+            publishing = False
             try:
                 write_json(self.root / 'project.json', self.data)
+                if 'output' in self.data:
+                    publishing = True
+                    pending.rename(self.root / 'downloads')
             except (OSError, ValueError, TypeError) as exc:
                 previous = self.data.get('error')
-                problem = f'Could not save project.json in {self.root}. {exc}'
+                problem = (f'Could not publish downloads in {self.root}. {exc}' if publishing
+                           else f'Could not save project.json in {self.root}. {exc}')
                 self.data.update(state='failed', message='Could not save the project.',
                                  error=f'{problem}\n{previous}' if previous else problem)
                 self.stage['state'] = 'failed'
                 self.data.pop('output', None)
+                if publishing:
+                    try:
+                        write_json(self.root / 'project.json', self.data)
+                    except OSError as error:
+                        self.data['error'] += f'\nCould not update project.json. {error}'
             else:
                 self.saved = True
+            finally:
+                # In particular, discard the worker's unpublished files on
+                # cancellation, a late ZIP error or a failed project save.
+                if pending.is_dir():
+                    shutil.rmtree(pending, ignore_errors=True)
 
 
 class Workspace:
