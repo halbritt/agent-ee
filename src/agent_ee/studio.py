@@ -202,6 +202,7 @@ class Job:
         self.lock = threading.Lock()
         self.attempt = 1
         self.stage = None
+        self.draft_message = None
         self.started = self.next_poll = 0
         self.data = dict(inputs, id=root.name, created=datetime.now(timezone.utc).isoformat(),
                          version=__version__, state='queued', message='Preparing the design…', stages=[])
@@ -223,7 +224,7 @@ class Job:
             return data
 
     def _advance(self, key, attempt, detail=''):
-        message = studio_job.LABELS[key]
+        message = self.draft_message or studio_job.LABELS[key]
         if detail:
             message += f' · {detail}'
         if self.inputs['mode'] == 'prose':
@@ -255,12 +256,33 @@ class Job:
         attempt, key, detail = studio_job.current_stage(self.root, self.inputs['mode'])
         self._advance(key, attempt, detail)
 
+    def _begin_draft(self, error, brief_only):
+        # Advancing normally would mark the failed and skipped stages complete.
+        self._tick(force=True)
+        with self.lock:
+            now = time.monotonic()
+            self.stage['seconds'] = round(now - self.started, 1)
+            stages = {row['id']: row for row in self.data['stages']}
+            failed = self.stage
+            if brief_only:
+                # The board passed its checks but does not fulfill the brief.
+                self.stage['state'] = 'complete'
+                failed = stages['requirements']
+            failed['state'] = 'failed'
+            self.draft_message = f"Draft only · {failed['label']} blocked"
+            self.stage = stages['inspect']
+            self.stage.update(state='running', label='Draft previews')
+            self.started = now
+            self.data.update(message=self.draft_message + ' · Preparing previews', error=str(error)[:4000])
+
     def run(self):
         result = {}
         self._advance('intent', 1)
 
         def event(data):
-            if data.get('stage') == 'inspect':
+            if data.get('stage') == 'draft':
+                self._begin_draft(data['error'], data['brief_only'])
+            elif data.get('stage') == 'inspect':
                 self._tick(force=True)
                 self._advance('inspect', self.attempt, data.get('detail'))
             else:
@@ -283,10 +305,15 @@ class Job:
                 self.data.update(state='cancelled', message='Build cancelled. The design inputs are saved.')
                 self.stage['state'] = 'cancelled'
             else:
-                if result.get('error'):
-                    self.data.update(state='failed', message=f"{self.stage['label']} needs attention.",
-                                     error=str(result['error'])[:4000])
-                    self.stage['state'] = 'failed'
+                if self.draft_message or result.get('error'):
+                    error = str(result.get('error') or '')
+                    if self.draft_message and not error.startswith(self.data['error']):
+                        error = (self.data['error'] + '\n' + error).rstrip()
+                    exported = self.draft_message and 'output' in result
+                    message = (self.draft_message + ' · Files available for review' if exported
+                               else f"{self.stage['label']} needs attention.")
+                    self.data.update(state='failed', message=message, error=error[:4000])
+                    self.stage['state'] = 'complete' if exported else 'failed'
                 else:
                     self.data.update(state='complete', message='Project and fabrication files exported. Review the checks before ordering.')
                     self.stage['state'] = 'complete'

@@ -229,6 +229,85 @@ class StudioCase(unittest.TestCase):
         for name in ('project.json', 'build.log', '../project.json', '%2e%2e%2fproject.json'):
             self.assertEqual(self.request(url.replace('fab.zip', name), absolute=True)[0], 404)
 
+    def test_draft_progress_preserves_the_failed_stage_during_rendering_and_on_reopen(self):
+        reason = 'Could not route the board.'
+        live = []
+
+        def draft(root, inputs, author, cancel, event, tick):
+            (root / 'build').mkdir()
+            write_json(root / 'build/build-report.json', dict(attempts=[dict(stage='placement-routing')]))
+            event(dict(stage='draft', error=reason, brief_only=False))
+            live.append(self.workspace.current.snapshot())
+            for detail in ('Rendering the front', 'Plotting the schematic'):
+                event(dict(stage='inspect', detail=detail))
+                tick(force=True)
+                live.append(self.workspace.current.snapshot())
+            path = root / studio_job.PENDING_DOWNLOADS / 'kicad-project.zip'
+            path.parent.mkdir()
+            path.write_bytes(b'zip')
+            item = dict(file=path.name, bytes=3, group='project', sha256=digest(path))
+            event(dict(error=reason, output=dict(files=[item])))
+            return native_run.Execution({'execution': 'failed'}, returncode=1)
+
+        saved = self.start_job(draft)
+        reopened = studio.Workspace(self.root, None).get(saved['id'])
+        for snapshot, detail in zip(live, ('Preparing previews', 'Rendering the front', 'Plotting the schematic'),
+                                    strict=True):
+            self.assertEqual(snapshot['state'], 'running')
+            self.assertIn(detail, snapshot['message'])
+            self.assertNotIn('output', snapshot)
+            self.assertEqual(snapshot['stages'][-1]['state'], 'running')
+        for snapshot in [*live, saved, reopened]:
+            self.assertIn('Draft only', snapshot['message'])
+            self.assertEqual(snapshot['error'], reason)
+            stages = {row['id']: row['state'] for row in snapshot['stages']}
+            self.assertEqual(stages['placement-routing'], 'failed')
+            self.assertEqual(stages['artwork'], 'pending')
+            self.assertEqual(stages['package'], 'pending')
+        self.assertEqual(reopened['state'], 'failed')
+        self.assertEqual(reopened['stages'][-1]['state'], 'complete')
+        self.assertEqual(reopened['output']['files'][0]['group'], 'project')
+
+    def test_draft_interruption_keeps_the_original_error_and_withholds_files(self):
+        for stop in ('cancel', 'timeout'):
+            with self.subTest(stop=stop):
+                cancelling = {}
+
+                def draft(root, inputs, author, cancel, event, tick):
+                    (root / 'build').mkdir()
+                    write_json(root / 'build/build-report.json', dict(attempts=[dict(stage='package')]))
+                    event(dict(stage='draft', error='DRC failed.', brief_only=False))
+                    event(dict(stage='inspect', detail='Rendering the back'))
+                    (root / studio_job.PENDING_DOWNLOADS).mkdir()
+                    if stop == 'cancel':
+                        cancel.cancel()
+                        cancelling.update(self.workspace.current.snapshot())
+                    return native_run.Execution({'execution': stop}, returncode=-9)
+
+                job = self.start_job(draft)
+                self.assertEqual(job['state'], 'cancelled' if stop == 'cancel' else 'failed')
+                self.assertIn('DRC failed.', job['error'])
+                if stop == 'timeout':
+                    self.assertIn('timed out', job['error'])
+                else:
+                    self.assertEqual(cancelling['state'], 'cancelling')
+                    self.assertEqual(cancelling['stages'][-2]['state'], 'failed')
+                    self.assertNotIn('output', cancelling)
+                self.assertEqual(job['stages'][-2]['state'], 'failed')
+                self.assertEqual(job['stages'][-1]['state'], job['state'])
+                self.assertNotIn('output', job)
+                self.assertFalse((self.root / job['id'] / studio_job.PENDING_DOWNLOADS).exists())
+
+    def test_brief_only_draft_keeps_passed_package_and_flags_requirements(self):
+        job = studio.Job(self.root, dict(REQUEST, mode='prose'), None)
+        job._advance('intent', 1)
+        with patch.object(studio_job, 'current_stage', return_value=(1, 'package', '')):
+            job._begin_draft('Some brief requirements remain unresolved.', True)
+        stages = {row['id']: row['state'] for row in job.snapshot()['stages']}
+        self.assertEqual(stages['requirements'], 'failed')
+        self.assertEqual(stages['package'], 'complete')
+        self.assertEqual(stages['inspect'], 'running')
+
     def test_final_save_failure_withholds_browser_downloads_and_cli_success(self):
         def save(path, data):
             if data['state'] == 'complete':
@@ -330,15 +409,23 @@ class StudioCase(unittest.TestCase):
         self.assertIn('stopped', recovered['error'])
 
     def test_file_release_requires_accepted_build(self):
+        updates = []
+
+        def export(run, folder, *, allow_fabrication, progress, display_name):
+            self.assertFalse(allow_fabrication)
+            progress('Rendering the front')
+            return {'files': [{'file': 'fab.zip', 'group': 'fabrication', 'bytes': 0}], 'views': {}}
+
         with patch('agent_ee.studio_intent.prepare_starter', return_value=self.root / 'plan'), \
                 patch.object(studio_job.build_workflow, 'run', return_value=dict(accepted=False, status='failed',
                     reason='ERC failed', completed=[{'stage': 'schematic'}])), \
-                patch('agent_ee.studio_outputs.collect_outputs', return_value={
-                    'files': [{'file': 'fab.zip', 'group': 'fabrication', 'bytes': 0}], 'views': {}}):
+                patch('agent_ee.studio_outputs.collect_outputs', export):
             (self.root / studio_job.PENDING_DOWNLOADS).mkdir()
             (self.root / studio_job.PENDING_DOWNLOADS / 'fab.zip').touch()
             with self.assertRaisesRegex(ValueError, 'ERC failed.*incomplete design'):
-                studio_job.build(self.root, REQUEST, author=None, on_inspect=self.fail)
+                studio_job.build(self.root, REQUEST, author=None, on_inspect=updates.append,
+                                 on_draft=lambda reason, checked: updates.append((reason, checked)))
+        self.assertEqual(updates, [('ERC failed', False), 'Rendering the front', 'Preparing downloads'])
 
     def test_prose_requires_explicit_subscription_and_all_requirements(self):
         data = dict(name='Brief', mode='prose', requirements='Filter the signal.')

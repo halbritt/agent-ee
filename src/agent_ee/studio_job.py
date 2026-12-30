@@ -185,7 +185,7 @@ def _brief(root, requirements, author):
     return run, intent, reason
 
 
-def build(root, inputs, *, author, on_inspect):
+def build(root, inputs, *, author, on_inspect, on_draft=None):
     """A fresh directory per design. A partial generation is never a released board."""
     root = Path(root).resolve()
     intent = reason = None
@@ -209,13 +209,17 @@ def build(root, inputs, *, author, on_inspect):
         report = build_workflow.run(plan, run)
     if report.get('status') == 'interrupted':
         raise KeyboardInterrupt
-    accepted = not reason and report.get('accepted') is True and report.get('status') == 'accepted'
-    if not accepted:
+    checked = report.get('accepted') is True and report.get('status') == 'accepted'
+    if reason or not checked:
         reason = reason or report.get('reason') or 'The board did not pass its required checks.'
         if any(row['stage'] == 'schematic' for row in report.get('completed', [])):
             # An incomplete board can still show where work stopped, never a fab ZIP.
+            if on_draft:
+                on_draft(reason, checked)
             try:
-                return dict(error=reason, output=_artifacts(root, run, False, intent, display_name=inputs.get('name')))
+                output = _artifacts(root, run, False, intent, progress=on_inspect if on_draft else None,
+                                    display_name=inputs.get('name'))
+                return dict(error=reason, output=output)
             except (ValueError, OSError, KeyError) as exc:
                 reason += f' Draft preview unavailable ({exc}).'
         raise ValueError(reason)
@@ -234,6 +238,8 @@ def worker(root, request, author):
             versions = _build_versions(author if request['mode'] == 'prose' else None)
             (root / 'versions.txt').write_text(versions, encoding='utf-8')
             result = build(root, request, author=author,
+                           on_draft=lambda reason, checked: emit(dict(stage='draft', error=str(reason)[:4000],
+                                                                     brief_only=checked)),
                            on_inspect=lambda detail: emit({'stage': 'inspect', 'detail': detail}))
     except KeyboardInterrupt:
         return 130
@@ -292,7 +298,7 @@ def current_stage(root, mode):
         if not report.exists():
             return attempt, 'intent', ''
         generation = read_json(report)
-        attempt = len(generation['attempts']) or 1
+        attempt = generation.get('selected_attempt') or len(generation['attempts']) or 1
         root = folder / f'attempt-{attempt:03}'
     report = root / 'build/build-report.json'
     if not report.exists():
