@@ -23,6 +23,7 @@ figure + figure { border-left: 1px solid #b5c9c8; padding-left: .6em }
 figcaption { font-size: .82em; font-weight: 650; margin-top: .25em }
 figure svg { display: block; width: 100%; height: 92px }
 .pin { font-weight: 650; color: #154f46 }
+.notice { border-left: 3px solid #ad4b1f; padding-left: .7em; color: #84340c; break-inside: avoid }
 section, p, h1 { overflow-wrap: anywhere; min-width: 0 }
 input { width: 1em; height: 1em; margin: 0 .6em 0 0; vertical-align: middle; accent-color: #146955 }
 article:has(input:checked) h2 { color: #146955; text-decoration: line-through }
@@ -124,7 +125,7 @@ def _pin_notes(pins, origin, hidden):
     return f'<div class="pin">{note}</div><small>{" · ".join(labels)}</small>'
 
 
-def guide(board, bom, name, thickness, *, display_name=None):
+def guide(board, bom, name, thickness, *, display_name=None, fit_warnings=()):
     """Keep both faces in KiCad's front view, independent of fabrication origins."""
     x0, y0 = board['origin']
     w, h = board['width_mm'], board['height_mm']
@@ -198,6 +199,7 @@ def guide(board, bom, name, thickness, *, display_name=None):
     filename = f'<bdi>{escape(name)}</bdi> · ' if display_name and display_name != name else ''
     # A table header repeats the project and board on multi-page printouts.
     rows = ''.join(f'<tr><td>{part}</td></tr>' for part in parts)
+    warnings = ''.join(f'<p class="notice">{escape(text)}</p>' for text in fit_warnings)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
@@ -205,6 +207,7 @@ def guide(board, bom, name, thickness, *, display_name=None):
 <body><main><table role="presentation"><thead><tr><td><header><small>agent-ee Studio · Hand assembly</small>
 <h1 dir="auto">{title}</h1><p>{filename}{size} · {len(parts)} {"placement" if len(parts) == 1 else "placements"}</p>
 </header></td></tr></thead><tbody><tr><td>
+{warnings}
 <p>Both diagrams look from the front, even for bottom parts. The cross marks the footprint origin
 measured from the top left of the board bounds. Angles follow KiCad conventions.</p>
 <p>The detail shows pad centers on the mounting face. Squares mark pads numbered 1.

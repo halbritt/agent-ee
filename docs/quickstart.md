@@ -6,7 +6,7 @@ The same build is available from a terminal. The following commands run from the
 
 ## Build offline
 
-Choose a new folder for each run. All dimensions are in millimeters.
+Choose a new folder for each run. All dimensions are in millimeters. The starter uses a 1.2 mm board. Use `--thickness-mm 1.6` when your parts require that profile.
 
 ```sh
 ./bin/agent-ee doctor --checks-only --router-checkout "$PWD/crates/kicad-route"

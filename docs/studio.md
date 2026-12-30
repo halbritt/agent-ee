@@ -50,7 +50,7 @@ Leave the terminal open. If the browser does not open, copy the private loopback
 
 ## Make a board
 
-1. On **New board**, start with the RC low-pass filter. Keep the defaults for a 30 × 20 mm board with two headers, a 10 kΩ resistor and a 100 nF capacitor. Try other values or dimensions. The sketch shows the idea before placement.
+1. On **New board**, start with the RC low-pass filter. Choose **Board thickness** to match the parts, or keep the 1.2 mm default. The starter makes a 30 × 20 mm board with two headers, a 10 kΩ resistor and a 100 nF capacitor. Try other values or dimensions. The sketch shows the idea before placement.
 2. Select **Build board**. The local tools resolve parts, draw the schematic, place components, route copper, check the saved project and generate output files. A failed build shows where it stopped. If a schematic exists, inspect the draft and available diagnostics.
 3. Compare the schematic, copper layers and 3D views. Check that square pin 1 carries IN on J1 and OUT on J2. Pin 2 on each header is ground. The default ideal filter has a 1 ms time constant. Its response to a 1 V step should reach about 0.632 V after 1 ms and 0.993 V after 5 ms. The simulation assumes ideal components with no output load.
 4. Open **Nets**, search for a net or pin and select a pad, trace or via. Hide either copper layer to follow connections. The map shows trace centerlines, pad outlines and holes. Where KiCad cannot supply a pad outline, the map marks its center. Check the copper plots and Gerbers for the final shapes and filled zones.
@@ -86,7 +86,7 @@ To inspect several finished designs side by side in separate tabs, repeat `--ope
 
 ## Change the circuit
 
-**Design JSON** opens an editable `agent-ee.design/1` statement. Start from the current filter, paste a design or open a saved `design.json`. Supply the connections, witness checks, parts, footprints and physical requirements together. Use `"assembly": "hand"` for this local path. Keep the checks aligned with the circuit you intend to build. The [design format guide](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/design-compile.md) covers supported components and constraints. The compiler currently supports two copper layers and a 1.2 mm nominal board.
+**Design JSON** opens an editable `agent-ee.design/1` statement. Start from the current filter, paste a design or open a saved `design.json`. Supply the connections, witness checks, parts, footprints and physical requirements together. Use `"assembly": "hand"` for this local path. Keep the checks aligned with the circuit you intend to build. The [design format guide](https://github.com/halbritt/agent-ee/blob/v0.2.0-rc.1/docs/design-compile.md) covers supported components and constraints. The compiler supports two copper layers. Set `board.thickness_mm` to 1.2 or 1.6 to select the matching [fabrication profile](design-compile.md).
 
 For a second offline circuit, choose **Design JSON → Try 555 oscillator**. The editor opens a hand-assembly copy of the bundled eight-part timer without supplier codes. Expand **Connections** to see which pins belong to each net. While the board builds, select a net and follow a pin to its component. The design checks include the timer connections and the distances from the bypass capacitor to the supply and return pins. Frequency, duty cycle and output drive still need bench measurements.
 
@@ -122,6 +122,16 @@ Check the choices and requirement links. A quotation shows where an idea came fr
 | `bom.csv`, `cpl.csv` | Review the bill of materials and component positions against the board and your assembly process. |
 | `all-files.zip` | Save the individual downloads together. Keep this archive private and share only the manufacturing files your supplier asks for. |
 | `assembly.html` | Choose **Parts → Hand assembly guide**. Open the downloaded file offline or print it. Both maps look from the front, even for bottom parts. The cross marks the footprint origin. In the detail view, squares mark pads numbered 1. Check polarity against the part data. |
+
+### Check through-hole parts
+
+Open **Checks → Pin clearance and board thickness** when the board has through-hole pins. Studio measures the widest part of each modeled lead inside the board, relative to its own hole center. The **radial gap** is the nominal drill radius minus that distance. A negative number means the rigid model overlaps the nominal hole. Check whether a retention feature is designed to flex. Do not change drill sizes based on the model alone.
+
+The comparison uses the exported KiCad assembly and round plated through-holes. Slots, missing models, ambiguous geometry and leads that do not span the board can leave pins unmeasured. A positive gap describes the modeled position only. Check the exact part, insertion path, plating, tolerance and finished hole with your supplier. Studio carries these warnings into the inspection and hand assembly downloads and the project archive’s `OPEN-ME.txt`.
+
+For recognized KiCad through-hole footprints from the [JST XH](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf), [VH](https://www.jst-mfg.com/product/pdf/eng/eVH.pdf) and [PH](https://www.jst-mfg.com/product/pdf/eng/ePH.pdf) families, Studio also compares nominal board thickness with the family data sheet. A single listed thickness uses the project’s ±10% screening band. A published range is compared directly. This is a reminder based on the footprint. Confirm the exact component and use the design’s `thickness_fit` declaration for specific part limits.
+
+**Oscillator example.** The timer declares a 1.2 mm board. JST lists 1.6 mm for XH headers, and the library models have bent leads. Review the board thickness and pin geometry before considering fabrication. Changing the thickness does not resolve a lead overlap by itself. The [XH drawing](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf#page=2) treats the hole dimensions as reference values.
 
 ### Before ordering
 

@@ -76,6 +76,13 @@ class Fixture:
         complete["output"] = dict(
             files=files, views=views, warnings=["Test fixture with synthetic check data."],
             checks=[dict(label="Board rules", state="warning", detail="One example issue")],
+            fit=dict(summary="Synthetic example with three of four pins measured.", review=True,
+                     notes=["Test data only. Check actual parts, plating and insertion clearance."],
+                     rows=[dict(ref="J1", pin="1", hole_mm=1, gap_mm=.043, state="clear", detail=""),
+                           dict(ref="J1", pin="2", hole_mm=1, gap_mm=0, state="contact", detail=""),
+                           dict(ref="J2", pin="1", hole_mm=1, gap_mm=-.012, state="interference", detail=""),
+                           dict(ref="J2", pin="2", hole_mm=None, gap_mm=None, state="unknown",
+                                detail="Slotted or non-circular drill.")]),
             bom=[dict(references="R1", value="10k", quantity=1, footprint="0603")],
             response=dict(step_v=1, output_net="OUT", samples=[[0, 0], [1, .63], [3, .95]],
                           measurements=[dict(at_ms=1, measured=.63, min=.62, max=.64, within_limits=True)]))

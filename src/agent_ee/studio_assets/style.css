@@ -143,14 +143,22 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 ::placeholder { opacity: 1; color: #667779; }
 #starter, #prose { border-top: 1px solid var(--line); padding-top: 22px; }
 #starter p { margin-top: 6px; }
-#parameters { display: grid; grid-template-columns: 1fr 1fr; gap: 19px 13px; margin-top: 22px; }
+#parameters { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 13px; margin-top: 18px; }
+#parameters .field:has(select) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: inherit;
+  align-items: center;
+  column-gap: inherit;
+}
+#parameters .field:has(select) small { grid-column: 1 / -1; }
 #choose-cutoff { margin: 10px 0 0 -9px; }
 .calculator { display: grid; gap: 18px; }
 .calculator output { color: #12594c; background: #e9f7f2; border-radius: 8px; line-height: 1.6; padding: 12px 15px; }
 .calculator output.error { color: #8b3324; background: #fff2eb; }
 .control { position: relative; display: flex; align-items: center; }
 .control:has(span) input { padding-right: 38px; }
-.control input { font-variant-numeric: tabular-nums; }
+.control input, .control select { font-variant-numeric: tabular-nums; }
 .control > span { position: absolute; right: 12px; pointer-events: none; color: var(--muted); font-size: .87rem; font-weight: 500; }
 .row { margin-top: 10px; }
 #bytes { color: var(--muted); font: .81rem var(--mono); }
@@ -181,7 +189,9 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 #design-summary p { margin-top: 6px; }
 #design-summary code { font-size: .88rem; }
 #design-examples button { margin-top: 12px; }
-.design-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 17px 0; }
+.design-facts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 16px; margin: 17px 0; }
+.design-facts > div { grid-column: span 2; }
+.design-facts > div:nth-child(-n+2) { grid-column: span 3; }
 .design-facts dd { font-size: 1.05rem; }
 .design-list { border-top: 1px solid var(--line); }
 .design-list summary { padding: 10px 0; color: var(--accent); cursor: pointer; font-weight: 600; font-size: .94rem; }
@@ -308,7 +318,6 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
   font-size: 1.07rem;
 }
 #declared-facts .design-facts {
-  grid-template-columns: 1.3fr repeat(3, 1fr);
   gap: 12px;
   margin: 0 0 22px;
   padding: 0 0 19px;
@@ -387,8 +396,12 @@ textarea { resize: vertical; min-height: 128px; line-height: 1.52; }
 }
 .declared-net li::after { top: 50%; bottom: 0; border-bottom: 0; }
 .declared-net li:last-child::after { display: none; }
+@container (min-width: 581px) {
+  #declared-facts .design-facts { grid-template-columns: 1.6fr 1.5fr repeat(3, 1fr); }
+  #declared-facts .design-facts > div { grid-column: auto; }
+}
 @container (max-width: 580px) {
-  #declared-facts .design-facts { grid-template-columns: 1.3fr 1fr; margin-bottom: 16px; padding-bottom: 12px; }
+  #declared-facts .design-facts { margin-bottom: 16px; padding-bottom: 12px; }
   #declared-facts dd { font-size: 1.1rem; }
   #declared-explorer { display: block; height: auto; }
   .declared-picker { gap: 9px; padding: 12px; border-right: 0; border-bottom: 1px solid #3b535c; }
@@ -650,16 +663,19 @@ button.attention { color: #854a00; margin-top: 8px; font-size: .93rem; }
 .check:first-child { padding-top: 0; }
 .check p, .history small { grid-column: 1 / -1; }
 .check p { white-space: pre-wrap; }
-.native { border-bottom: 1px solid var(--line); padding: 10px 0; }
-.native summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; }
-.native p { margin: 5px 0; }
-.native ol { padding: 0; }
-.native input { margin: 12px 0 4px; max-width: 420px; }
-.native .check { padding: 15px 0; }
-.native .check small { grid-column: 1 / -1; color: var(--muted); }
-.native .check p { margin: 0; }
-.native details, .native button, .native a { margin-top: 12px; }
-.native .state { text-transform: capitalize; }
+.check-detail { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.check-detail summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 6px 0; }
+.check-detail p { margin: 5px 0; }
+.check-detail ol { padding: 0; }
+.check-detail input { margin: 12px 0 4px; max-width: 420px; }
+.check-detail .check { padding: 15px 0; }
+.check-detail .check small { grid-column: 1 / -1; color: var(--muted); }
+.check-detail .check p { margin: 0; }
+.check-detail details, .check-detail button, .check-detail a { margin-top: 12px; }
+.check-detail .state { text-transform: capitalize; }
+#pin-fit .check { padding-block: 10px; }
+#pin-fit .check p { font-variant-numeric: tabular-nums; }
+#pin-fit .check:last-child { border-bottom: 0; }
 .physical { margin-top: 20px; }
 .requirement { margin-top: 10px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .requirement summary { cursor: pointer; font-size: .96rem; overflow-wrap: anywhere; }

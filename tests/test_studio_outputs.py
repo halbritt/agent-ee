@@ -55,6 +55,12 @@ class AssemblyGuideTests(unittest.TestCase):
                               dict(ref='J1', at=[103, 83], number='2', layers=['F.Cu'])])])
         self.bom = [dict(references='J1,J2', value='<script>alert(0)</script>', quantity=2, footprint='Header')]
 
+    def test_assembly_printout_preserves_fit_warnings_as_text(self):
+        html = studio_assembly.guide(self.board, self.bom, 'pcb', 1.2,
+                                     fit_warnings=['J1 <check> & J2. Confirm thickness.'])
+        self.assertIn('J1 &lt;check&gt; &amp; J2. Confirm thickness.', html)
+        self.assertNotIn('<check>', html)
+
     def test_assembly_print_header_names_the_project_and_saved_board(self):
         html = studio_assembly.guide(self.board, self.bom, 'R&D.kicad_pcb', 1.2, display_name=DISPLAY_NAME)
         header = html.split('<thead>')[1].split('</thead>')[0]
@@ -252,6 +258,26 @@ class StudioOutputTests(unittest.TestCase):
         _, metrics, warnings = studio_outputs._summary([], facts, True)
         self.assertIn(dict(label='Nominal thickness', value='Unconfirmed'), metrics)
         self.assertTrue(any('board thickness' in warning for warning in warnings))
+
+    def test_model_fit_notice_travels_with_a_draft_project_and_report(self):
+        pin = dict(ref='J8', number='2', hole_mm=1, gap_mm=-.075, state='interference',
+                   footprint='Connector_JST:JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical',
+                   reason='Check the lead.')
+        facts = dict(width_mm=20, height_mm=12, thickness_mm=1.2, layers=2, footprints=3, grouping=[],
+                     routing=dict(length_mm=19.315, tracks=5, vias=1, below_class=[]),
+                     model_counts=dict(footprints=3, footprints_fully_resolved=3), missing_models=[],
+                     pin_fit=dict(total=1, checked=1, rows=[pin], reason=''))
+        self.render.return_value = facts, {}, [], {}
+        job = studio_outputs.collect_outputs(self.run, self.out)
+        self.assertEqual(job['fit']['rows'][0]['gap_mm'], -.075)
+        self.assertIn('Draft', job['warnings'][0])
+        with zipfile.ZipFile(self.out / 'kicad-project.zip') as archive:
+            guide = archive.read('OPEN-ME.txt').decode()
+        for text in (guide, (self.out / 'checks.txt').read_text()):
+            self.assertIn('J8 pin 2', text)
+            self.assertIn('0.075 mm', text)
+            self.assertIn('JST lists 1.6 mm', text)
+            self.assertIn('1.2 mm', text)
 
     def test_net_class_counts_use_singular_and_plural(self):
         for count, wording in ((1, '1 segment or arc · 1 via ·'), (2, '2 segments and arcs · 2 vias ·')):

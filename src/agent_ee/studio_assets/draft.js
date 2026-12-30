@@ -3,6 +3,12 @@
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4, useGrouping: false });
 
+// HTML select values are strings. Submit the choice with its original JSON type.
+export function starterValue(field, input) {
+  if (field.type === 'select') return field.options[input.selectedIndex]?.value ?? '';
+  return field.type === 'number' ? input.valueAsNumber : input.value;
+}
+
 function units(value, unit) {
   const prefixes = [[1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n']];
   const [scale, prefix] = prefixes.find(([scale]) => value >= scale) || [1e-9, 'n'];
@@ -85,7 +91,7 @@ export function chooseCutoff(dialog) {
 
 // Draft diagrams interpolate only bounded numbers from the known starter and
 // literal component labels. Never insert the project name or server text here.
-function outline(width, height) {
+function outline(width, height, thickness) {
   const w = width, h = height;
   const project = (x, y, z = 0) => [.90 * x - .67 * y, .35 * x + .51 * y - z];
   const point = (...coords) => project(...coords).join(',');
@@ -124,17 +130,17 @@ function outline(width, height) {
   const spanX = w * .90 + h * .67, spanY = w * .35 + h * .51;
   // The taller input header, not the outline, can be the uppermost point.
   const top = Math.min(0, project(2.5 - .32, h/2 - 1.27 - .32, 8.5)[1]);
-  const bottom = spanY + 1.2;
+  const bottom = spanY + thickness;
   const scale = Math.min(630 / spanX, 352 / (bottom - top));
   const t = 1 / scale, inset = 38 * t;
-  const a = point(0, h, -1.2), b = point(w, h, -1.2), c = point(w, 0, -1.2);
+  const a = point(0, h, -thickness), b = point(w, h, -thickness), c = point(w, 0, -thickness);
   const rx = w * .4, cx = w * .64;
   const signal = h/2 - 1.27, ground = h/2 + 1.27;
   const dim = (size, x, y, rotation) => {
-    const [sx, sy] = project(x, y, -1.2);
+    const [sx, sy] = project(x, y, -thickness);
     return `<text class="dimension" transform="translate(${sx},${sy}) scale(${t}) rotate(${rotation})">${size} mm</text>`;
   };
-  return `<svg viewBox="0 0 840 458" role="img" aria-label="Concept sketch of a ${w} by ${h} mm board with two 2-pin headers, a resistor and a capacitor">
+  return `<svg viewBox="0 0 840 458" role="img" aria-label="Concept sketch of a ${w} by ${h} mm board, ${thickness} mm thick, with two 2-pin headers, a resistor and a capacitor">
     <defs>
       <linearGradient id="mask" x2="94%" y2="100%"><stop stop-color="#198a73"/><stop offset=".53" stop-color="#087865"/><stop offset="1" stop-color="#095647"/></linearGradient>
       <linearGradient id="alloy" x2="5%" y2="100%"><stop stop-color="#708b93"/><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#96b5be"/></linearGradient>
@@ -143,7 +149,7 @@ function outline(width, height) {
     </defs>
     <g transform="translate(${420-scale*(w*.90-h*.67)/2},${210-scale*(top+bottom)/2}) scale(${scale})">
       <polygon fill="#010e12" opacity=".65" filter="url(#shadow)" transform="translate(0,${24*t})" points="${point(0,0)} ${point(w,0)} ${b} ${a}"/>
-      ${box(0, 0, 0, w, h, 1.2, ['url(#mask)', '#b2a15e', '#8d804f'])}
+      ${box(0, 0, 0, w, h, thickness, ['url(#mask)', '#b2a15e', '#8d804f'])}
       ${box(0, 0, 0, w, h, .17, ['url(#mask)', '#72d5b1', '#54a989'])}
       <g transform="${plane(0, 0)}">
         <g class="board-text" font-size="1">
@@ -231,7 +237,10 @@ export function showDraft(starter, values, mode, plan, valid, building = false) 
   $('advice').hidden = rc;
   const drawing = $('drawing');
   const parameters = ['width_mm', 'height_mm', 'capacitance_nf', 'resistance_ohm'];
-  if (!rc || !valid || !parameters.every((key) => Number.isFinite(values[key]) && values[key] > 0)) {
+  // Older starter builds were always 1.2 mm and have no saved thickness.
+  const thickness = values?.thickness_mm ?? 1.2;
+  if (!rc || !valid || !Number.isFinite(thickness) || thickness <= 0 ||
+      !parameters.every((key) => Number.isFinite(values[key]) && values[key] > 0)) {
     $('response').hidden = true;
     drawing.textContent = rc ? 'Enter valid component values and dimensions to update the preview.'
       : 'Board images come from the saved KiCad project.';
@@ -240,9 +249,9 @@ export function showDraft(starter, values, mode, plan, valid, building = false) 
   }
   const { width_mm: w, height_mm: h, resistance_ohm: r, capacitance_nf: nf } = values;
   const c = nf * 1e-9, tau = r * c, cutoff = 1 / (2 * Math.PI * tau);
-  drawing.innerHTML = plan === 'outline' ? outline(w, h) : circuit(units(r, 'Ω'), units(c, 'F'));
+  drawing.innerHTML = plan === 'outline' ? outline(w, h, thickness) : circuit(units(r, 'Ω'), units(c, 'F'));
   $('legend').textContent = plan === 'outline'
-    ? 'Concept only · Placement and routing come from the build.'
+    ? 'Concept only · ' + thickness + ' mm nominal thickness · Build for placement and routing.'
     : 'Circuit intent · Build to generate the KiCad schematic.';
   $('cutoff').textContent = units(cutoff, 'Hz');
   $('tau').textContent = units(tau, 's');

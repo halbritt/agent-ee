@@ -66,7 +66,7 @@ The build uses Rust and Cargo to install both engines inside this checkout. [kic
 
 ## What the checks cover
 
-The design compiler targets two copper layers and 1.2 mm nominal thickness. The starter checks its pin assignments, passive topology and an ideal unloaded step response. `checks.txt` describes the actual coverage, remaining warnings, net-class size comparisons and bench work for each build. A hand-assembly BOM leaves purchasing fields blank. Check ratings, package fit, assembly orientation and supplier rules before ordering. No board is ordered or physically tested by Studio.
+The compiler supports two copper layers and a nominal thickness of 1.2 or 1.6 mm. For round plated holes, Studio compares modeled pins with the saved drills. Read the [fit notes](docs/studio.md#check-through-hole-parts) before choosing parts. The starter checks its pin assignments, passive topology and an ideal unloaded step response. `checks.txt` describes the actual coverage, remaining warnings, net-class size comparisons and bench work for each build. A hand-assembly BOM leaves purchasing fields blank. Check ratings, package fit, assembly orientation and supplier rules before ordering. No board is ordered or physically tested by Studio.
 
 ### Qualification designs
 

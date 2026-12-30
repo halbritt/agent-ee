@@ -21,6 +21,8 @@ def offline_examples() -> list[dict]:
 
 def starter() -> dict:
     """Return a fresh description so callers can freely edit the form state."""
+    from .design import SUPPORTED_THICKNESSES_MM
+
     return dict(
         id="rc-low-pass",
         title="RC low-pass filter",
@@ -37,12 +39,14 @@ def starter() -> dict:
                  default=30, min=20, max=100, step=1),
             dict(id="height_mm", label="Height", type="number", unit="mm",
                  default=20, min=14, max=80, step=1),
+            dict(id="thickness_mm", label="Board thickness", type="select", unit="mm",
+                 default=1.2, options=[dict(value=t, label=f"{t:g} mm") for t in SUPPORTED_THICKNESSES_MM]),
         ],
     )
 
 
 def validate_starter(values: dict) -> dict:
-    """Accept only finite whole-number inputs within this starter's design range."""
+    """Validate dimensions, component values and a supported nominal stackup."""
     if not isinstance(values, dict):
         raise ValueError("Starter parameters must be an object")
     fields = starter()["fields"]
@@ -53,6 +57,13 @@ def validate_starter(values: dict) -> dict:
     for field in fields:
         key = field["id"]
         value = values.get(key, field["default"])
+        if field["type"] == "select":
+            choices = [option["value"] for option in field["options"]]
+            if type(value) not in (int, float) or value not in choices:
+                raise ValueError(f'{field["label"]} must be one of ' +
+                                 ', '.join(option["label"] for option in field["options"]))
+            normalized[key] = value
+            continue
         if (type(value) not in (int, float) or not field["min"] <= value <= field["max"]
                 or int(value) != value):
             raise ValueError(
@@ -104,7 +115,7 @@ def starter_design(values: dict) -> dict:
             f"{tau_ms:g} ms with an ideal source and an unloaded output."
         ),
         board=dict(width_mm=width, height_mm=height, copper_layers=2,
-                   thickness_mm=1.2, max_component_height_mm=12),
+                   thickness_mm=params["thickness_mm"], max_component_height_mm=12),
         parts=dict(
             J1=dict(header, group="input"), J2=dict(header, group="output"),
             R1=dict(lib_id="Device:R", footprint="Resistor_SMD:R_0603_1608Metric",

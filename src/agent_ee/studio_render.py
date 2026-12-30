@@ -133,6 +133,31 @@ def _render(candidate, work, source, view, warnings, *, wide=False):
     return path
 
 
+def _pin_fit(facts, scratch, model, progress):
+    """Use the exact exported GLB and saved holes. Never gate other previews on fit."""
+    if not facts:
+        return
+    geometry = facts.pop('pin_geometry', None)
+    report = facts.get('pin_fit')
+    if not report or report['reason'] or not any(not pin['reason'] for pin in report['rows']):
+        return
+    if not geometry or not geometry.get('thickness_mm'):
+        report['reason'] = 'Cannot confirm the native board thickness.'
+        return
+    if not model:
+        report['reason'] = 'No assembled 3D model available.'
+        return
+    if progress:
+        progress('Comparing modeled pins with plated holes')
+    try:
+        root, work = scratch / 'model', scratch / 'pin-fit'
+        write_json(root / 'pin-holes.json', dict(report=report, geometry=geometry))
+        _run(root, work, native_run.python_module_argv('agent_ee.studio_fit'), timeout=20)
+        facts['pin_fit'] = read_json(_file(work, 'fit.json'))
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        report['reason'] = f'3D pin inspection unavailable. {error}'
+
+
 def inspect(candidate, scope, groups, scratch, out, *, progress=None):
     """Keep each successful export, reporting unavailable views independently."""
     board = Path('/candidate') / safe_relative(scope['board'])
@@ -163,6 +188,7 @@ def inspect(candidate, scope, groups, scratch, out, *, progress=None):
         versions['KiCad'] = _run(candidate, scratch / 'kicad', ['kicad-cli', 'version'], timeout=20).strip()
     except (ValueError, OSError) as error:
         warnings.append(f'Previews unavailable. {error}')
+        _pin_fit(facts, scratch, False, progress)
         return facts, views, warnings, versions
 
     for view, detail in (('perspective', 'Rendering the assembled board'),
@@ -176,6 +202,8 @@ def inspect(candidate, scope, groups, scratch, out, *, progress=None):
             views[view] = path.name
         except (ValueError, OSError) as error:
             warnings.append(f'{view.capitalize()} preview unavailable. {error}')
+
+    _pin_fit(facts, scratch, 'model' in views, progress)
 
     try:
         version = _run(candidate, scratch / 'poppler', ['pdftoppm', '-v'], timeout=20)

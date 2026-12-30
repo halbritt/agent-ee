@@ -1,5 +1,6 @@
 """Offline intent, local CAD and the contract for hand assembly."""
 
+import argparse
 import copy
 from decimal import Decimal
 import json
@@ -13,7 +14,7 @@ from unittest.mock import patch
 from agent_ee import (
     build_plan, design, design_capture, design_compile, fab_consistency, fab_export,
     fab_package, hand_assembly, native_run, parts_manifest, parts_stage, parts_subset,
-    qualification, studio_intent,
+    qualification, studio, studio_intent,
 )
 from agent_ee.storage import read_json, write_json
 from tests.test_design_compile import design_fixture
@@ -55,9 +56,23 @@ class StarterTests(unittest.TestCase):
         for values in ([], {"x": 1}, {"width_mm": True}, {"height_mm": 12.5},
                        {"resistance_ohm": float("inf")}, {"resistance_ohm": 0},
                        {"width_mm": "30"}, {"capacitance_nf": float("nan")},
-                       {"height_mm": 10**400}):
+                       {"height_mm": 10**400}, {"thickness_mm": "1.2"}, {"thickness_mm": 1.20001},
+                       {"thickness_mm": float("nan")}, {"thickness_mm": True}, {"thickness_mm": {}}):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 studio_intent.validate_starter(values)
+
+    def test_nominal_thickness_is_explicit_in_the_editor_and_cli(self):
+        parser = argparse.ArgumentParser()
+        studio.configure_parser(parser.add_subparsers())
+        options, = [f["options"] for f in studio_intent.starter()["fields"] if f["id"] == "thickness_mm"]
+        self.assertEqual([item["value"] for item in options], [1.2, 1.6])
+        for args, thickness in (([], 1.2), (["--thickness-mm", "1.6"], 1.6)):
+            parsed = parser.parse_args(["starter", "--out", "filter", *args])
+            self.assertEqual(parsed.thickness_mm, thickness)
+            statement = studio_intent.starter_design({"thickness_mm": parsed.thickness_mm})
+            self.assertEqual(statement["board"]["thickness_mm"], thickness)
+            design.validate(statement)
+        self.assertEqual(studio_intent.starter_design({})["board"]["thickness_mm"], 1.2)
 
     def test_transient_must_be_a_bounded_measurement_on_declared_nets(self):
         for change in (dict(input_net="absent"), dict(output_net="GND"), dict(output_net="IN"),

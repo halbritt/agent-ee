@@ -1,4 +1,5 @@
 """Measure the saved Studio board in a read-only KiCad sandbox."""
+from collections import Counter, defaultdict
 import math
 import os
 import sys
@@ -8,6 +9,7 @@ from . import geometry_probe, models3d
 from .storage import digest, read_json, write_json
 
 NM = 1_000_000
+_MAX_HOLES = 4096
 
 
 def _thickness_mm(board, path):
@@ -19,6 +21,58 @@ def _thickness_mm(board, path):
 
 def _pos(point):
     return [point.x / NM, point.y / NM]
+
+
+def _round_hole(pad, pcbnew):
+    """A round plated bore, independent of copper flash and pad shape."""
+    drill = geometry_probe.pad_vec(pad, pad.GetDrillSize)
+    if not pad.HasHole() or min(drill.x, drill.y) <= 0:
+        return None, 'Missing nominal drill diameter.'
+    if pad.GetDrillShape() != pcbnew.PAD_DRILL_SHAPE_CIRCLE or drill.x != drill.y:
+        return None, 'Slotted or non-circular drill.'
+    offset = geometry_probe.pad_vec(pad, pad.GetOffset)
+    if offset.x or offset.y:
+        return None, 'Offset pad geometry.'
+    if (any(d.x or d.y for d in (pad.GetSecondaryDrillSize(), pad.GetTertiaryDrillSize()))
+            or (hasattr(pad, 'IsBackdrilledOrPostMachined') and
+                any(pad.IsBackdrilledOrPostMachined(side) for side in (pcbnew.F_Cu, pcbnew.B_Cu)))):
+        return None, 'Stepped or post-machined drill.'
+    return drill.x / NM, ''
+
+
+def _pin_inventory(footprints, missing_models, pcbnew):
+    """Keep every PTH in the denominator. NPTH bosses are separate from pins."""
+    refs = Counter(fp.GetReference() for fp in footprints)
+    rows, other = [], defaultdict(list)
+    total = holes = 0
+    for fp in footprints:
+        ref = fp.GetReference()
+        for pad in fp.Pads():
+            plated = pad.GetAttribute() == pcbnew.PAD_ATTRIB_PTH
+            if not plated and not pad.HasHole():
+                continue
+            total += int(plated)
+            holes += 1
+            if holes > _MAX_HOLES:
+                continue
+            at = _pos(pad.GetPosition())
+            if not plated:
+                other[ref].append(at)
+                continue
+            try:
+                diameter, reason = _round_hole(pad, pcbnew)
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                diameter, reason = None, 'KiCad did not report a simple drill geometry.'
+            if not ref or refs[ref] != 1:
+                reason = 'Missing or ambiguous footprint reference.'
+            elif fp.IsDNP():
+                reason = 'Footprint marked do not populate.'
+            elif ref in missing_models:
+                reason = reason or 'Missing or unresolved footprint model.'
+            rows.append(dict(ref=ref, footprint=fp.GetFPIDAsString(), number=pad.GetNumber(),
+                             at_mm=at, hole_mm=diameter, gap_mm=None, state='unknown', reason=reason))
+    reason = 'Too many footprint holes for 3D inspection.' if total and holes > _MAX_HOLES else ''
+    return dict(total=total, checked=0, rows=rows, reason=reason), other
 
 
 def _rings(poly):
@@ -177,6 +231,13 @@ def inspect(path, groups):
                   grouping=list(_group_spans(groups, footprints)), routing=_routing(board, pcbnew),
                   model_counts=models['summary'],
                   missing_models=[fp['reference'] for fp in models['footprints'] if fp['status'] != 'resolved'])
+    try:
+        result['pin_fit'], other = _pin_inventory(footprints, set(result['missing_models']), pcbnew)
+        result['pin_geometry'] = dict(origin_mm=[box.GetX() / NM, box.GetY() / NM],
+                                      size_mm=[result['width_mm'], result['height_mm']],
+                                      thickness_mm=result['thickness_mm'], other=other)
+    except (ValueError, RuntimeError, TypeError, AttributeError, ArithmeticError):
+        result['pin_fit'] = dict(total=0, checked=0, rows=[], reason='Native plated hole inventory unavailable.')
     try:
         result['net_map'] = _net_map(board, outline, pcbnew)
         result['net_map']['placements'] = [

@@ -1,6 +1,6 @@
 import { $, element, localURL, save } from './dom.js';
 import { designEditor, showSubmitted } from './design.js';
-import { showDraft, chooseCutoff } from './draft.js';
+import { showDraft, chooseCutoff, starterValue } from './draft.js';
 import { showMedia, closeMedia, snapshot } from './preview.js';
 import { renderReport } from './report.js';
 
@@ -210,7 +210,7 @@ function configure() {
       }
     }
     group.append(control);
-    if (spec.unit) group.append(element('span', spec.unit));
+    if (spec.unit && spec.type !== 'select') group.append(element('span', spec.unit));
     label.append(group);
     if (spec.help) label.append(element('small', spec.help));
     else if (spec.min != null && spec.max != null) {
@@ -230,7 +230,7 @@ function configure() {
 function inputValues() {
   return Object.fromEntries(config.starter.fields.map((field) => {
     const input = $('value-' + field.id);
-    return [field.id, field.type === 'number' ? input.valueAsNumber : input.value];
+    return [field.id, starterValue(field, input)];
   }));
 }
 

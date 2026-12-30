@@ -57,6 +57,20 @@ def _table(headings, entries, *, checks=False):
     return f'<table><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
 
 
+def _pin_fit(fit):
+    if not fit:
+        return ''
+    pins = []
+    for item in fit['rows']:
+        name = f"{item['ref']} · {item['pin']}"
+        hole = f"{item['hole_mm']:g} mm" if item['hole_mm'] is not None else 'Unknown'
+        gap = f"{item['gap_mm']:.5g} mm" if item['gap_mm'] is not None else 'Unmeasured'
+        pins.append((name, hole, f"{gap} · {item['state']}. {item['detail']}".strip()))
+    table = _table(('Pin', 'Hole', 'Modeled radial gap'), pins)
+    notes = ''.join(f'<p>{escape(text)}</p>' for text in fit['notes'])
+    return f'<h3>Through-hole fit</h3><p>{escape(fit["summary"])}</p>{table}{notes}'
+
+
 def render(out, job, board, *, accepted, assembly_note, physical_note, display_name=None):
     views = job['views']
     photos = _image(out, views, 'front', 'Front') + _image(out, views, 'back', 'Back')
@@ -98,6 +112,7 @@ def render(out, job, board, *, accepted, assembly_note, physical_note, display_n
 <p class="note">{escape(assembly_note)} {escape(physical_note)}</p>{warnings}</section>
 {drawings}
 <section>{heading}<h2>Check results</h2>{checks}
+{_pin_fit(job.get('fit'))}
 {'<h3>Parts</h3>' + parts if parts else ''}
 <h3>Physical checks to plan</h3><p>{escape(physical_note)} Recheck any edits in KiCad.</p>
 {'<ul>' + actions + '</ul>' if actions else ''}

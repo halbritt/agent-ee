@@ -227,6 +227,14 @@ def inspect(page, project, output):
     for tab in ('parts', 'checks', 'inputs'):
         page.locator(f'[data-tab="{tab}"]').click()
         shot(tab)
+        if tab == 'checks' and project['output'].get('fit'):
+            page.locator('#pin-fit > summary').click()
+            fit = project['output']['fit']
+            expect(page.locator('#pin-fit')).to_contain_text(fit['summary'])
+            shot('fit')
+            page.set_viewport_size({'width': 390, 'height': 844})
+            shot('fit-phone')
+            page.set_viewport_size({'width': 1440, 'height': 960})
     if project['mode'] == 'starter':
         page.locator('[data-tab="signal"]').click()
         shot('signal')
@@ -392,10 +400,16 @@ def exercise(app, output, existing, oscillator):
             expect(page.locator('#name')).to_have_value('RC low-pass filter')
             page.locator('[data-mode="starter"]').click()
             page.locator('#value-resistance_ohm').fill('22000')
+            page.locator('#value-thickness_mm').select_option('1.6')
+            expect(page.locator('#legend')).to_contain_text('1.6 mm')
             page.locator('[data-mode="design"]').click()
             page.locator('#design-info .design-facts').wait_for()
-            assert json.loads(page.locator('#source').input_value())['parts']['R1']['value'] == '22k'
+            parsed = json.loads(page.locator('#source').input_value())
+            assert parsed['parts']['R1']['value'] == '22k'
+            assert parsed['board']['thickness_mm'] == 1.6
+            expect(page.locator('#design-info .design-facts')).to_contain_text('1.6 mm')
             page.locator('#defaults').click()
+            expect(page.locator('#value-thickness_mm')).to_have_value('1.2')
             page.locator('#name').fill('Signal filter')
             page.screenshot(path=output / 'starter.png', full_page=True)
             page.locator('#start').click()
@@ -415,6 +429,17 @@ def exercise(app, output, existing, oscillator):
             assert 'all-files.zip' in data
             assert 'bare-board.zip' in data
             assert project['name'] in data['checks.txt'].decode()
+            fit = project['output']['fit']
+            assert len(fit['rows']) == 4
+            assert 'Through-hole fit review' in data['checks.txt'].decode()
+            assert 'Through-hole fit' in data['inspection.html'].decode()
+            if timer:
+                page.locator('#review-links [aria-controls="pin-fit"]').click()
+                expect(page.locator('#pin-fit[open] > summary')).to_be_focused()
+                for name in ('checks.txt', 'inspection.html', 'assembly.html'):
+                    assert 'JST lists 1.6 mm' in data[name].decode()
+            else:
+                assert all(r['state'] == 'clear' and r['gap_mm'] > 0 for r in fit['rows'])
             for key in ('commit', 'kicad_route'):
                 assert release[key] in data['versions.txt'].decode(), key
             for binary, checksum in release['engines'].items():

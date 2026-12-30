@@ -15,6 +15,11 @@ surfaces:
       starter:
         route: /fixture/
         ready: '#drawing svg'
+      thickness:
+        route: /fixture/
+        actions:
+          - {type: press, selector: '#value-thickness_mm', key: End}
+        ready: '#value-thickness_mm:has(option[value="1.6"]:checked)'
       cutoff:
         route: /fixture/
         actions:
@@ -164,6 +169,13 @@ surfaces:
           - {type: click, selector: '.native > summary'}
           - {type: fill, selector: '.findings input', value: 'R1'}
         ready: '.findings li'
+      pin-fit:
+        route: /fixture/
+        actions:
+          - {type: click, selector: '#builds'}
+          - {type: click, selector: '.history [data-state="complete"]'}
+          - {type: click, selector: '#review-links [aria-controls="pin-fit"]'}
+        ready: '#pin-fit[open] ol li:first-child'
       parts:
         route: /fixture/
         actions:

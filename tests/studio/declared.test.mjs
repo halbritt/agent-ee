@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { declaredConnections, matchingConnections } from '../../src/agent_ee/studio_assets/design.js';
+import { declaredConnections, designSummary, matchingConnections } from '../../src/agent_ee/studio_assets/design.js';
+
+test('the JSON summary uses declared thickness without inventing a missing value', (t) => {
+  const original = globalThis.document;
+  t.after(() => { globalThis.document = original; });
+  globalThis.document = {
+    createElement: () => ({ children: [], append(...items) { this.children.push(...items); } }),
+  };
+  function summary(board) {
+    const [facts] = designSummary({ board });
+    return Object.fromEntries(facts.children.map(({ children: [key, value] }) => [key.textContent, value.textContent]));
+  }
+  assert.equal(summary({ thickness_mm: 1.2 })['Nominal thickness'], '1.2 mm');
+  assert.equal(summary({ thickness_mm: 1.6 })['Nominal thickness'], '1.6 mm');
+  assert.equal(summary({})['Nominal thickness'], '—');
+  assert.equal(summary({ thickness_mm: 'not a number' })['Nominal thickness'], '—');
+});
 
 const input = {
   parts: { U1: { value: 'Switch' }, J1: { value: 'Output' }, R1: { value: '2k2' } },

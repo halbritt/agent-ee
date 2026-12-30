@@ -59,9 +59,9 @@ function overview(job, output, files, checks) {
   // Keep actionable results next to the build status even on short screens.
   const shortcuts = $('review-links');
   shortcuts.replaceChildren();
-  function jump(label, destination, focus) {
+  function jump(label, destination, focus, controls = destination) {
     const link = element('button', label, 'attention');
-    link.setAttribute('aria-controls', destination);
+    link.setAttribute('aria-controls', controls);
     link.onclick = () => {
       select(destination);
       const target = focus?.() || tab(destination);
@@ -89,6 +89,13 @@ function overview(job, output, files, checks) {
   if (output.placement_search) section.append(element('p', output.placement_search));
   const open = checks.filter((check) => check.state !== 'pass').length;
   if (open) jump(open + (open === 1 ? ' check needs review' : ' checks need review'), 'checks');
+  if (output.fit?.review) {
+    jump('Review pin fit', 'checks', () => {
+      const report = $('pin-fit');
+      report.open = true;
+      return report.querySelector('summary');
+    }, 'pin-fit');
+  }
   if (pending.length) {
     jump(pending.length + (pending.length === 1 ? ' physical check pending' : ' physical checks pending'),
       'checks', () => $('checks').querySelector('.physical'));
@@ -114,6 +121,35 @@ function overview(job, output, files, checks) {
   } else if (!section.childElementCount) {
     section.append(element('p', 'The build is running locally. Results will appear here as they become available.'));
   }
+}
+
+// Large boards can have thousands of pins or rule findings. Keep the list
+// searchable and render only one page at a time.
+function addFindings(section, entries, label, placeholder, render) {
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = placeholder;
+  search.setAttribute('aria-label', label);
+  const list = element('ol', '');
+  const more = element('button', 'Show more findings', 'border');
+  const count = element('p', '');
+  count.setAttribute('role', 'status');
+  let matches = entries;
+  function showNext() {
+    const offset = list.childElementCount;
+    for (const entry of matches.slice(offset, offset + 40)) list.append(render(entry));
+    count.textContent = 'Showing ' + list.childElementCount + ' of ' + matches.length;
+    more.hidden = list.childElementCount === matches.length;
+  }
+  search.oninput = () => {
+    const query = search.value.toLowerCase().trim();
+    matches = entries.filter((item) => item.text.includes(query));
+    list.replaceChildren();
+    showNext();
+  };
+  more.onclick = showNext;
+  section.append(search, count, list, more);
+  showNext();
 }
 
 function nativeFindings(kind, raw, coordinates) {
@@ -147,46 +183,24 @@ function nativeFindings(kind, raw, coordinates) {
   }
   if (coordinates?.limitation) section.append(element('p', coordinates.limitation, 'warning'));
   if (findings.length) {
-    const search = document.createElement('input');
-    search.type = 'search';
-    search.placeholder = 'Filter by reference, rule or severity';
-    search.setAttribute('aria-label', 'Filter ' + kind.toUpperCase() + ' findings');
-    const list = element('ol', '');
-    const more = element('button', 'Show more findings', 'border');
-    const count = element('p', '');
-    count.setAttribute('role', 'status');
-    let matches = findings;
-    function showNext() {
-      const offset = list.childElementCount;
-      for (const { group, row, items } of matches.slice(offset, offset + 40)) {
-        const line = element('li', '', 'check');
-        const severity = element('span', row.severity || 'Unknown', 'state');
-        severity.dataset.state = row.severity === 'error' ? 'fail' : 'warning';
-        line.append(element('strong', row.description || row.type), severity,
-          element('small', group + (row.type ? ' · ' + row.type : '')));
-        for (const { detail, at, itemLabel } of items) {
-          const description = element('p', detail);
-          if (at && hasNets()) {
-            const locate = element('button', 'Locate on board', 'net-link');
-            locate.onclick = () => inspectNet({ at, reason: row.description || row.type, itemLabel });
-            description.append(' ', locate);
-          }
-          line.append(description);
+    const label = 'Filter ' + kind.toUpperCase() + ' findings';
+    addFindings(section, findings, label, 'Filter by reference, rule or severity', ({ group, row, items }) => {
+      const line = element('li', '', 'check');
+      const severity = element('span', row.severity || 'Unknown', 'state');
+      severity.dataset.state = row.severity === 'error' ? 'fail' : 'warning';
+      line.append(element('strong', row.description || row.type), severity,
+        element('small', group + (row.type ? ' · ' + row.type : '')));
+      for (const { detail, at, itemLabel } of items) {
+        const description = element('p', detail);
+        if (at && hasNets()) {
+          const locate = element('button', 'Locate on board', 'net-link');
+          locate.onclick = () => inspectNet({ at, reason: row.description || row.type, itemLabel });
+          description.append(' ', locate);
         }
-        list.append(line);
+        line.append(description);
       }
-      count.textContent = 'Showing ' + list.childElementCount + ' of ' + matches.length;
-      more.hidden = list.childElementCount === matches.length;
-    }
-    search.oninput = () => {
-      const query = search.value.toLowerCase().trim();
-      matches = findings.filter((item) => item.text.includes(query));
-      list.replaceChildren();
-      showNext();
-    };
-    more.onclick = showNext;
-    section.append(search, count, list, more);
-    showNext();
+      return line;
+    });
   }
   if (raw.ignored_checks?.length) {
     const omitted = element('details', '');
@@ -198,7 +212,7 @@ function nativeFindings(kind, raw, coordinates) {
 }
 
 function nativeReport(file, kind, coordinates) {
-  const details = element('details', '', 'native');
+  const details = element('details', '', 'native check-detail');
   const body = element('div', '');
   const title = kind === 'erc' ? 'Schematic findings (ERC)' : 'Board findings (DRC)';
   details.append(element('summary', title), body);
@@ -219,7 +233,40 @@ function nativeReport(file, kind, coordinates) {
   return details;
 }
 
-function checkList(checks, files, coordinates, pending = []) {
+function pinReport(fit) {
+  const details = element('details', '', 'check-detail');
+  details.id = 'pin-fit';
+  details.append(element('summary', 'Pin clearance and board thickness'), element('p', fit.summary));
+  for (const note of fit.notes || []) details.append(element('p', note));
+  const rows = fit.rows || [];
+  if (!rows.length) return details;
+  details.append(element('p', 'A negative radial gap means the modeled pin overlaps the nominal hole wall.'));
+  const pins = rows.map((pin) => {
+    const name = (pin.ref || 'Unlabeled part') + ' pin ' + (pin.pin || '—');
+    const text = [name, pin.ref + '.' + pin.pin, pin.state, pin.detail].join(' ').toLowerCase();
+    return { pin, name, text };
+  });
+  function render({ pin, name }) {
+    const line = element('li', '', 'check');
+    const state = element('span', pin.state, 'state');
+    if (pin.state !== 'clear') state.dataset.state = 'warning';
+    const hole = Number.isFinite(pin.hole_mm) ? pin.hole_mm + ' mm' : 'unknown';
+    const gap = Number.isFinite(pin.gap_mm) ? pin.gap_mm + ' mm' : 'unmeasured';
+    line.append(element('strong', name), state, element('p', 'Nominal drill ' + hole + ' · Radial gap ' + gap));
+    if (pin.detail) line.append(element('p', pin.detail));
+    return line;
+  }
+  if (pins.length > 8) {
+    addFindings(details, pins, 'Filter pins', 'Filter by reference, pin or state', render);
+  } else {
+    const list = element('ol', '');
+    list.append(...pins.map(render));
+    details.append(list);
+  }
+  return details;
+}
+
+function checkList(checks, files, coordinates, pending = [], fit) {
   const labels = { pass: 'Passed', fail: 'Failed', warning: 'Warning', unknown: 'Unknown' };
   $('checks').replaceChildren();
   for (const check of checks) {
@@ -235,6 +282,7 @@ function checkList(checks, files, coordinates, pending = []) {
     const file = files.find((item) => item.file === kind + '.json');
     if (localURL(file)) $('checks').append(nativeReport(file, kind, kind === 'erc' ? coordinates : null));
   }
+  if (fit) $('checks').append(pinReport(fit));
   const report = files.find((item) => item.file === 'checks.txt');
   if (report) $('checks').append(linkTo(report));
   if (pending.length) {
@@ -459,7 +507,7 @@ function inputs(job, starter) {
       panel.append(brief);
       return;
     }
-    const original = element('details', '', 'native');
+    const original = element('details', '', 'native check-detail');
     original.append(element('summary', 'Original text'), brief);
     panel.append(original);
     if (intent.requirements?.length) {
@@ -477,15 +525,15 @@ function inputs(job, starter) {
       }
     }
     if (intent.choices?.length) {
-      const choices = element('details', '', 'native');
+      const choices = element('details', '', 'native check-detail');
       choices.append(element('summary', 'Choices made during generation (' + intent.choices.length + ')'));
       for (const choice of intent.choices) choices.append(element('p', choice));
       panel.append(choices);
     }
     return;
   }
-  const fields = starter.fields.map(({ id, label, unit, options }) => {
-    const value = job.values[id];
+  const fields = starter.fields.map(({ id, label, unit, options, default: fallback }) => {
+    const value = job.values[id] ?? (id === 'thickness_mm' ? fallback : undefined);
     const option = options?.find((o) => String(o.value) === String(value));
     return { label, value: option?.label || (value != null ? value + ' ' + (unit || '') : '—') };
   });
@@ -513,7 +561,7 @@ export function renderReport(job, starter, fresh) {
   tab('parts').hidden = !showParts;
   tab('files').textContent = files.length ? 'Files (' + files.length + ')' : 'Files';
   overview(job, output, files, checks);
-  checkList(checks, files, output.erc_coordinates, output.physical_obligations);
+  checkList(checks, files, output.erc_coordinates, output.physical_obligations, output.fit);
   partsList(bom, files);
   fileList(files);
 }

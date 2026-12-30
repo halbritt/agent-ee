@@ -48,7 +48,9 @@ def configure_parser(sub):
     example.add_argument('--out', required=True, type=Path, help='new directory for the design, build and downloads')
     from .studio_intent import starter
     for field in starter()['fields']:
-        example.add_argument('--' + field['id'].replace('_', '-'), type=int, default=field['default'],
+        choices = [option['value'] for option in field.get('options', [])]
+        example.add_argument('--' + field['id'].replace('_', '-'), type=type(field['default']),
+                             choices=choices or None, default=field['default'],
                              help=f"{field['label']} in {field['unit']} (default: %(default)s)")
 
 

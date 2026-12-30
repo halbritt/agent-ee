@@ -8,7 +8,10 @@ function designFacts(board, partCount, netCount) {
     ? board.width_mm + ' × ' + board.height_mm + ' mm' : '—';
   const facts = element('dl', '', 'design-facts');
   const layers = Number.isFinite(board?.copper_layers) ? board.copper_layers : '—';
-  for (const [label, value] of [['Board size', size], ['Layers', layers], ['Parts', partCount], ['Nets', netCount]]) {
+  const thickness = Number.isFinite(board?.thickness_mm) ? board.thickness_mm + ' mm' : '—';
+  for (const [label, value] of [
+    ['Board size', size], ['Nominal thickness', thickness], ['Layers', layers], ['Parts', partCount], ['Nets', netCount],
+  ]) {
     const row = document.createElement('div');
     row.append(element('dt', label), element('dd', value));
     facts.append(row);

@@ -6,7 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import fab_export, fab_package, native_run, retained_run, studio_assembly, studio_inspection, studio_render
+from . import fab_export, fab_package, native_run, retained_run
+from . import studio_assembly, studio_inspection, studio_mechanics, studio_render
 from .requirement_map import input_inventory
 from .retained_run import retained_path
 from .stage_receipts import tree_identity
@@ -40,7 +41,7 @@ def _archive(target, root, files, *, include=()):
     fab_export.write_zip(target, members)
 
 
-def _project(candidate, scope, files, out, scratch, *, accepted):
+def _project(candidate, scope, files, out, scratch, *, accepted, fit_warnings=()):
     board = scope['board']
     project = str(Path(board).with_suffix('.kicad_pro'))
     for name, suffix in ((board, '.kicad_pcb'), (project, '.kicad_pro'), (scope['schematic'], '.kicad_sch')):
@@ -59,6 +60,8 @@ def _project(candidate, scope, files, out, scratch, *, accepted):
     ]
     if any(name.startswith('lib3d/') for name in selected):
         instructions.append('Set KICAD10_3DMODEL_DIR to the full path of the extracted lib3d folder before starting KiCad.')
+    if fit_warnings:
+        instructions += ['', 'Check before ordering', *fit_warnings, '']
     instructions += [
         'See checks.txt in the Studio downloads for the inspection results and outstanding physical checks.',
         'Recheck the project and regenerate the manufacturing files after any edit.',
@@ -456,6 +459,8 @@ def _report(job, stage, report, rows, limitations, facts, versions, *, display_n
     lines.extend(f'{row["label"]} — {row["value"]}' for row in job['metrics'])
     if job.get('placement_search'):
         lines.append(job['placement_search'])
+    if job.get('fit'):
+        lines += ['', 'Through-hole fit review', *studio_mechanics.text_lines(job['fit'])]
     lines += ['', 'Final software checks']
     lines.extend(f'{row["label"]} ({row["state"]}) — {row["detail"]}' for row in job['checks'])
     lines += ['', 'Electrical and placement coverage', *_coverage(rows)]
@@ -526,7 +531,6 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
     board_filename = Path(scope['board']).name
     files = input_inventory(stage.candidate, checkpoint=native_run.checkpoint)
     accepted = allow_fabrication is True and report['accepted'] is True and report['status'] == 'accepted'
-    _project(stage.candidate, scope, files, out, scratch, accepted=accepted)
     diagnostics = []
     if stage.name == 'artwork':
         rows, limitations, response = _rejected_reports(run, report, stage, files, scope, scratch, out, diagnostics)
@@ -546,6 +550,11 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
     checks, metrics, warnings = _summary(rows, facts, accepted, profiles=profiles, hand=assembly == 'hand')
     job = dict(files=[], views=views, checks=checks, metrics=metrics, warnings=warnings + diagnostics + notices,
                assembly=assembly, bom=released, physical_obligations=_physical_obligations(run, report, stage))
+    fit, fit_warnings = studio_mechanics.describe(facts, released)
+    if fit:
+        job['fit'] = fit
+        job['warnings'].extend(fit_warnings)
+    _project(stage.candidate, scope, files, out, scratch, accepted=accepted, fit_warnings=fit_warnings)
     if search := _placement_search(stages):
         job['placement_search'] = search
     if response:
@@ -562,7 +571,7 @@ def _collect(run, scratch, out, *, allow_fabrication, progress, display_name):
         try:
             board = read_json(out / views['nets'])
             guide = studio_assembly.guide(board, released, board_filename, facts.get('thickness_mm'),
-                                          display_name=display_name)
+                                          display_name=display_name, fit_warnings=fit_warnings)
         except (ValueError, KeyError, TypeError) as error:
             job['warnings'].append(f'Hand assembly guide unavailable. {error}')
         else:
