@@ -90,6 +90,22 @@ export function matchingConnections(items, search) {
   return exact.concat(related);
 }
 
+// The same control is a vertical list on desktop and a strip on phones.
+// Keep the active item in view without scrolling the whole page away from
+// the pin details. A resize can reset the list's scroll position.
+function revealSelected() {
+  const options = $('declared-options');
+  if (!options.clientWidth) return;
+  const selected = options.querySelector('[aria-pressed="true"]');
+  if (!selected) return;
+  const box = selected.getBoundingClientRect(), frame = options.getBoundingClientRect();
+  options.scrollBy({
+    left: box.left - frame.left + (box.width - options.clientWidth) / 2,
+    top: box.top - frame.top + (box.height - options.clientHeight) / 2,
+    behavior: 'instant',
+  });
+}
+
 function explore(design) {
   const index = declaredConnections(design);
   $('declared-facts').replaceChildren(designFacts(design.board, index.parts.size, index.nets.size));
@@ -155,10 +171,8 @@ function explore(design) {
       options.append(button);
       if (item.name === preferred || (preferred == null && item === items[0])) select(button, item);
     }
-    // A link can land far down a list or beyond a phone's horizontal strip.
-    // Reveal it only in response to an explicit click or keypress.
     if (preferred != null) {
-      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      revealSelected();
       detail.focus({ preventScroll: true });
     } else options.scrollLeft = options.scrollTop = 0;
   }
@@ -213,6 +227,7 @@ export function showSubmitted(job, fresh) {
 
 export function designEditor(readStarter, dialog, validityChanged) {
   const field = $('source');
+  window.addEventListener('resize', revealSelected);
   let raw = '', baseline = '', revision = 0, generated = false;
   let exampleTitle, starterTitle;
 

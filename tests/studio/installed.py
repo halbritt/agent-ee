@@ -313,6 +313,20 @@ def start_oscillator(page, output):
     expect(search).to_have_value('output')
     page.locator('#declared-detail [data-part="U1"]').click()
     expect(page.locator('#declared-detail')).to_contain_text('NE555')
+    # Keep a linked part selected across layout changes, including phone rotation.
+    initial = page.viewport_size
+    for size in (dict(width=390, height=844), dict(width=844, height=390),
+                 dict(width=320, height=730), initial):
+        page.set_viewport_size(size)
+        page.wait_for_function("""() => {
+            const selected = document.querySelector('#declared-options [data-part="U1"][aria-pressed=true]');
+            if (!selected) return false;
+            const box = selected.getBoundingClientRect();
+            const list = selected.parentElement.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 &&
+              box.left >= list.left - 1 && box.right <= list.right + 1 &&
+              box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+        }""")
     page.screenshot(path=output / 'building.png', full_page=True)
     page.locator('#declared-detail [data-net="CONTROL"]').click()
     expect(page.locator('#declared-detail')).to_contain_text('C3.1')
